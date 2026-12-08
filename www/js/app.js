@@ -86,6 +86,7 @@ let editingMantraId = null;
 let mantraSearchQuery = '';
 let selectedDeityFilter = 'all';
 let analyticsPeriodDays = 7;
+let lastAutoManualDate = null;
 
 let lastTapTs = 0;
 let detentUntilTs = 0;
@@ -339,9 +340,10 @@ function updateHud() {
   const activeSubEl = byId('activeMantraSub');
   if (activeSubEl) activeSubEl.textContent = getMantraSubText(mantra);
 
+  const malaLbl = safeT('mala_label', 'Mala');
   const badgeEl = byId('sessionMalaBadge');
   if (badgeEl) {
-    badgeEl.textContent = `Mala ${safeFmt(today.malas || 0)} · ${safeFmt(currentBead)}/${safeFmt(beadsPerMala)}`;
+    badgeEl.textContent = `${malaLbl} ${safeFmt(today.malas || 0)} · ${safeFmt(currentBead)}/${safeFmt(beadsPerMala)}`;
   }
 
   const barEl = byId('topSankalpaBar');
@@ -359,7 +361,7 @@ function updateHud() {
   const paceEl = byId('sessionPaceDisplay');
   if (paceEl) {
     paceEl.textContent = paceJpm > 0
-      ? `${safeFmt(paceJpm)} japs/min`
+      ? safeT('pace_label', `${safeFmt(paceJpm)} / min`, { pace: safeFmt(paceJpm) })
       : safeT('tap_to_chant', 'Tap or glide bead');
   }
 
@@ -367,7 +369,11 @@ function updateHud() {
   if (dhyanaCountEl) dhyanaCountEl.textContent = `${safeFmt(currentBead)} / ${safeFmt(beadsPerMala)}`;
 
   const dhyanaMalaEl = byId('dhyanaMalaCount');
-  if (dhyanaMalaEl) dhyanaMalaEl.textContent = `Mala ${safeFmt(today.malas || 0)}`;
+  if (dhyanaMalaEl) {
+    dhyanaMalaEl.textContent = safeT('dhyana_malas_completed', `Malas today: ${safeFmt(today.malas || 0)}`, {
+      count: safeFmt(today.malas || 0),
+    });
+  }
 
   const btnAuto = byId('btnAutoChant');
   if (btnAuto) {
@@ -443,7 +449,6 @@ function handleChant(tapX = null, tapY = null) {
   if (isMalaComplete) {
     detentUntilTs = now + MALA_COMPLETION_DETENT_MS;
     if (soundMode !== 'mute') audio?.playMalaComplete();
-    canvas?.triggerPushpanjali();
     if (hapticsEnabled) haptic('mala_complete');
     const today = getTodayRecord();
     showToast(`${safeT('toast_mala_complete', 'Mala Complete!')} (${safeFmt(today.malas)})`);
@@ -500,7 +505,8 @@ function handleInstantMala() {
   }
 
   const today = getTodayRecord();
-  showToast(`+${safeFmt(getBeadsPerMala())} · Mala ${safeFmt(today.malas)}`);
+  const added = result?.addedBeads ?? getBeadsPerMala();
+  showToast(`+${safeFmt(added)} · ${safeT('mala_label', 'Mala')} ${safeFmt(today.malas)}`);
   updateHud();
 }
 
@@ -660,6 +666,14 @@ function bindDhyanaVeil() {
     exitBtn.addEventListener('pointerleave', cancelDhyanaExitHold);
     exitBtn.addEventListener('pointercancel', cancelDhyanaExitHold);
     exitBtn.addEventListener('click', (e) => e.stopPropagation());
+    exitBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (getSetting('hapticsEnabled', true)) haptic('quarter');
+        exitDhyanaVeil();
+      }
+    });
   }
 }
 
@@ -754,8 +768,11 @@ function renderDeityChips(mantras) {
   deities.forEach((deity) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `chip${selectedDeityFilter === deity ? ' is-active' : ''}`;
-    btn.textContent = deity === 'all' ? safeT('filter_all', 'All') : deity;
+    const isSelected = selectedDeityFilter === deity;
+    btn.className = `chip${isSelected ? ' is-active' : ''}`;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(isSelected));
+    btn.textContent = deity === 'all' ? safeT('deity_all', 'All') : deity;
     btn.addEventListener('click', () => {
       selectedDeityFilter = deity;
       renderMantrasSheet();
@@ -803,6 +820,9 @@ function renderMantrasSheet() {
     const card = document.createElement('div');
     card.className = `mantra-card${isActive ? ' is-active' : ''}`;
     card.dataset.mantraId = m.id;
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-pressed', String(isActive));
 
     const top = document.createElement('div');
     top.className = 'mantra-card-top';
@@ -837,12 +857,20 @@ function renderMantrasSheet() {
       card.appendChild(meaning);
     }
 
-    card.addEventListener('click', () => {
+    const selectMantra = () => {
       state.activeMantraId = m.id;
       saveState(state);
       updateHud();
       closeAllSheets();
       showToast(getMantraPrimaryText(m));
+    };
+    card.addEventListener('click', selectMantra);
+    card.addEventListener('keydown', (e) => {
+      if (e.target !== card) return;
+      if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        selectMantra();
+      }
     });
 
     if (isCustom) {
@@ -997,7 +1025,7 @@ function renderStudioSheet() {
         audio?.unlock();
         syncAudioConfig();
         if (getSetting('soundMode', 'bead') !== 'mute') {
-          audio?.playBead(mat.id);
+          audio?.previewBeadMaterial(mat.id);
         }
         if (getSetting('hapticsEnabled', true)) haptic('bead');
         renderStudioSheet();
@@ -1091,6 +1119,7 @@ function bindStudioControls() {
   document.querySelectorAll('[data-mala-length]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const len = Number(btn.dataset.malaLength) || 108;
+      state.undoStack = [];
       updateSetting('malaLength', len);
       if (state.currentBead >= len) {
         state.currentBead = state.currentBead % len;
@@ -1224,8 +1253,12 @@ function renderAnalyticsSheet() {
     btn.classList.toggle('is-active', days === analyticsPeriodDays);
   });
 
+  const todayIso = getTodayIso();
   const manualDate = byId('manualLogDate');
-  if (manualDate && !manualDate.value) manualDate.value = getTodayIso();
+  if (manualDate && (!manualDate.value || manualDate.value === lastAutoManualDate)) {
+    manualDate.value = todayIso;
+    lastAutoManualDate = todayIso;
+  }
 
   const manualMantra = byId('manualLogMantra');
   if (manualMantra) {
@@ -1258,14 +1291,49 @@ function renderAnalyticsSheet() {
   const themeMeta = getThemeMeta(getSetting('theme', 'dhyana'));
   const accentColor = themeMeta.accent || '#E39B3E';
 
-  renderSankalpaRing(byId('sankalpaRingSvg'), summary.todayMalas, summary.dailySankalpa, accentColor);
-  renderDailyBarChart(byId('dailyBarCanvas'), summary.seriesDays, summary.targetJaps, { accent: accentColor });
+  const lang = getLang();
+  renderSankalpaRing(byId('sankalpaRingSvg'), summary.todayMalas, summary.dailySankalpa, accentColor, lang);
+  renderDailyBarChart(byId('dailyBarCanvas'), summary.seriesDays, summary.targetJaps, { accent: accentColor }, lang);
   renderHeatmap(byId('heatmapGrid'), summary.heatmapDays, (day) => {
-    showToast(`${day.label}: ${safeFmt(day.japs)} japs (${safeFmt(day.malas)} malas)`);
-  });
-  renderMantraBreakdown(byId('mantraBreakdown'), summary.mantraBreakdown, mantras);
-  renderMuhurtaChart(byId('muhurtaBreakdown'), summary.muhurtaBreakdown);
+    showToast(`${day.label}: ${safeFmt(day.japs)} ${safeT('beads_label', 'Beads')} (${safeFmt(day.malas)} ${safeT('mala_label', 'Mala')})`);
+  }, lang);
+  renderMantraBreakdown(byId('mantraBreakdown'), summary.mantraBreakdown, mantras, lang);
+  renderMuhurtaChart(byId('muhurtaBreakdown'), summary.muhurtaBreakdown, lang);
   renderPurashcharana(byId('purashcharanaList'), summary.purashcharana, mantras);
+}
+
+function syncRuntimeAfterStateReplace() {
+  stopAutoChant(true);
+  recentTapTimestamps.length = 0;
+  mantraSearchQuery = '';
+  selectedDeityFilter = 'all';
+  const searchInput = byId('mantraSearch');
+  if (searchInput) searchInput.value = '';
+  resetMantraForm();
+
+  const keepOn = Boolean(getSetting('keepScreenOn', true));
+  if (!keepOn) releaseKeepScreenOn();
+  else touchActivity();
+
+  const droneOn = Boolean(getSetting('droneEnabled', false));
+  audio?.setDrone(droneOn, getSetting('shruti', 'C3'));
+  const studioToggle = byId('studioDroneToggle');
+  if (studioToggle) studioToggle.checked = droneOn;
+
+  applyTheme(getSetting('theme', 'dhyana'));
+  applyLanguage(getSetting('language', 'en'));
+  setVolumeCountMode(getSetting('volumeKeyMode', 'both_plus'));
+  canvas?.setMaterial(getSetting('beadMaterial', 'rudraksha'));
+  canvas?.setLayout(getSetting('strandLayout', 'arc'));
+  canvas?.setBeadsPerMala(getBeadsPerMala());
+  canvas?.setProgress(Number(state.currentBead) || 0, getBeadsPerMala());
+  syncAudioConfig();
+  updateHud();
+
+  if (activeSheetId === 'sheetMantras') renderMantrasSheet();
+  else if (activeSheetId === 'sheetStudio') renderStudioSheet();
+  else if (activeSheetId === 'sheetAnalytics') renderAnalyticsSheet();
+  else if (activeSheetId === 'sheetSettings') renderSettingsSheet();
 }
 
 function handleImportedJson(jsonString) {
@@ -1276,17 +1344,8 @@ function handleImportedJson(jsonString) {
     showToast('Invalid backup file');
     return;
   }
-  applyTheme(getSetting('theme', 'dhyana'));
-  applyLanguage(getSetting('language', 'en'));
-  setVolumeCountMode(getSetting('volumeKeyMode', 'both_plus'));
-  canvas?.setMaterial(getSetting('beadMaterial', 'rudraksha'));
-  canvas?.setLayout(getSetting('strandLayout', 'arc'));
-  canvas?.setBeadsPerMala(getBeadsPerMala());
-  canvas?.setProgress(state.currentBead, getBeadsPerMala());
-  syncAudioConfig();
-  updateHud();
-  if (activeSheetId === 'sheetAnalytics') renderAnalyticsSheet();
-  showToast('Sadhana backup restored');
+  syncRuntimeAfterStateReplace();
+  showToast(safeT('toast_imported', 'Backup restored'));
 }
 
 function bindAnalyticsControls() {
@@ -1313,7 +1372,10 @@ function bindAnalyticsControls() {
   const manualForm = byId('manualLogForm');
   if (manualForm) {
     const dateInput = byId('manualLogDate');
-    if (dateInput && !dateInput.value) dateInput.value = getTodayIso();
+    if (dateInput && !dateInput.value) {
+      lastAutoManualDate = getTodayIso();
+      dateInput.value = lastAutoManualDate;
+    }
 
     manualForm.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1339,13 +1401,13 @@ function bindAnalyticsControls() {
   byId('btnExportJson')?.addEventListener('click', () => {
     const payload = exportStateJson(state);
     exportFile(`bhakti-mala-backup-${getTodayIso()}.json`, 'application/json', payload);
-    if (!isNativeAndroid()) showToast('Backup exported');
+    if (!isNativeAndroid()) showToast(safeT('toast_exported', 'Backup exported'));
   });
 
   byId('btnExportCsv')?.addEventListener('click', () => {
     const csv = generateCsvReport(state, getAllMantrasList());
     exportFile(`bhakti-mala-sadhana-${getTodayIso()}.csv`, 'text/csv', csv);
-    if (!isNativeAndroid()) showToast('CSV report exported');
+    if (!isNativeAndroid()) showToast(safeT('toast_exported', 'Backup exported'));
   });
 
   byId('btnImportJson')?.addEventListener('click', () => {
@@ -1438,20 +1500,10 @@ function bindSettingsControls() {
       safeT('confirm_reset_title', 'Reset All Sadhana Data?'),
       safeT('confirm_reset_message', 'This permanently clears your local mala history, custom mantras, and preferences.'),
       () => {
-        stopAutoChant(true);
-        setDroneState(false, false);
         state = resetAllData();
-        applyTheme(getSetting('theme', 'dhyana'));
-        applyLanguage(getSetting('language', 'en'));
-        setVolumeCountMode(getSetting('volumeKeyMode', 'both_plus'));
-        canvas?.setMaterial(getSetting('beadMaterial', 'rudraksha'));
-        canvas?.setLayout(getSetting('strandLayout', 'arc'));
-        canvas?.setBeadsPerMala(getBeadsPerMala());
-        canvas?.setProgress(0, getBeadsPerMala());
-        syncAudioConfig();
-        updateHud();
+        syncRuntimeAfterStateReplace();
         closeAllSheets();
-        showToast('All data reset');
+        showToast(safeT('toast_reset', 'All data cleared'));
       }
     );
   });
@@ -1532,7 +1584,15 @@ function bindKeyboardShortcuts() {
     }
 
     const tag = e.target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+    if (
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      tag === 'BUTTON' ||
+      tag === 'A' ||
+      tag === 'SUMMARY' ||
+      e.target?.isContentEditable
+    ) {
       return;
     }
     if (activeSheetId || isConfirmModalOpen()) return;
@@ -1553,6 +1613,7 @@ function bindKeyboardShortcuts() {
 
 function handlePause() {
   stopAutoChant(true);
+  cancelDhyanaExitHold();
   audio?.suspend();
   canvas?.pause();
   releaseKeepScreenOn();
@@ -1563,9 +1624,7 @@ function handlePause() {
 function handleResume() {
   canvas?.resume();
   if (dhyanaActive) setScreenDimmed(true);
-  if (getSetting('droneEnabled', false)) {
-    audio?.resume();
-  }
+  audio?.resume();
   updateHud();
 }
 
@@ -1610,7 +1669,7 @@ function initApp() {
   const canvasEl = byId('malaCanvas');
   if (canvasEl) {
     canvas = new MalaCanvasEngine(canvasEl, {
-      onTapBead: (x, y) => {
+      onTapBead: ({ x, y } = {}) => {
         if (activeSheetId || dhyanaActive || isConfirmModalOpen()) return;
         handleChant(x, y);
       },
@@ -1636,7 +1695,7 @@ function initApp() {
     },
     onImportResult: handleImportedJson,
     onExportResult: (success) => {
-      showToast(success ? 'File exported' : 'Export cancelled');
+      showToast(success ? safeT('toast_exported', 'Backup exported') : 'Export cancelled');
     },
   });
 
