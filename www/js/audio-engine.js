@@ -134,6 +134,7 @@ export class SacredAudioEngine {
     // Active Tanpura drone state
     this._droneNodes = null;
     this._droneStopTimer = null;
+    this._pendingDroneCleanup = null;
 
     // Active Om voice reference for gentle voice-stealing on rapid taps
     this._activeOmVoice = null;
@@ -288,6 +289,19 @@ export class SacredAudioEngine {
       this.playOmChant();
       return;
     }
+    if (this.config.soundMode === 'bell' || this.config.soundMode === 'chime') {
+      this.playQuarterChime();
+      return;
+    }
+    this._playBeadClickInternal(materialId);
+  }
+
+  previewBeadMaterial(materialId) {
+    if (this.isDestroyed || this.config.volume <= 0.001) return;
+    this._playBeadClickInternal(materialId);
+  }
+
+  _playBeadClickInternal(materialId) {
 
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
@@ -485,7 +499,6 @@ export class SacredAudioEngine {
     lfo.start(now);
     lfo.stop(now + totalDur + 0.1);
 
-    let lastOsc = null;
     for (const part of GHANTA_PARTIALS) {
       const osc = this.ctx.createOscillator();
       osc.type = 'sine';
@@ -500,16 +513,14 @@ export class SacredAudioEngine {
       env.connect(ghantaBus);
       osc.start(now);
       osc.stop(now + part.decay + 0.06);
-      lastOsc = osc;
     }
 
-    if (lastOsc) {
-      lastOsc.onended = () => {
-        try {
-          ghantaBus.disconnect();
-        } catch (_) {}
-      };
-    }
+    lfo.onended = () => {
+      try {
+        lfoDepth.disconnect();
+        ghantaBus.disconnect();
+      } catch (_) {}
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -528,6 +539,7 @@ export class SacredAudioEngine {
       try {
         const prev = this._activeOmVoice;
         prev.env.gain.cancelScheduledValues(now);
+        prev.env.gain.setValueAtTime(Math.max(0.0001, prev.env.gain.value), now);
         prev.env.gain.setTargetAtTime(0.0001, now, 0.04);
         for (const o of prev.oscs) {
           o.stop(now + 0.18);
@@ -542,7 +554,7 @@ export class SacredAudioEngine {
     const omEnv = this.ctx.createGain();
     omEnv.gain.setValueAtTime(0.0001, now);
     omEnv.gain.linearRampToValueAtTime(0.30, now + 0.22);
-    omEnv.gain.setValueAtTime(0.28, now + 0.85);
+    omEnv.gain.linearRampToValueAtTime(0.28, now + 0.85);
     omEnv.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     // Dual parallel vocal formant filters gliding A -> U -> M
@@ -666,6 +678,11 @@ export class SacredAudioEngine {
     if (this._droneStopTimer !== null) {
       clearTimeout(this._droneStopTimer);
       this._droneStopTimer = null;
+      if (this._pendingDroneCleanup) {
+        const fn = this._pendingDroneCleanup;
+        this._pendingDroneCleanup = null;
+        fn();
+      }
     }
 
     const now = this.ctx.currentTime;
@@ -747,6 +764,11 @@ export class SacredAudioEngine {
     if (this._droneStopTimer !== null) {
       clearTimeout(this._droneStopTimer);
       this._droneStopTimer = null;
+      if (this._pendingDroneCleanup) {
+        const fn = this._pendingDroneCleanup;
+        this._pendingDroneCleanup = null;
+        fn();
+      }
     }
     const nodes = this._droneNodes;
     if (!nodes) return;
@@ -780,8 +802,10 @@ export class SacredAudioEngine {
         nodes.droneBus.gain.exponentialRampToValueAtTime(0.0001, now + 1.5);
       } catch (_) {}
 
+      this._pendingDroneCleanup = cleanup;
       this._droneStopTimer = setTimeout(() => {
         this._droneStopTimer = null;
+        this._pendingDroneCleanup = null;
         cleanup();
       }, 1560);
     } else {
