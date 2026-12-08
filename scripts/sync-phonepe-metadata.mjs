@@ -19,7 +19,7 @@ const LIMITS = {
   title: 30,
   shortDescription: 80,
   fullDescription: 4000,
-  releaseNotes: 500
+  releaseNotes: 500,
 };
 
 const REQUIRED_LANGUAGES = ['en', 'hi', 'kn', 'ta', 'te', 'ml', 'mr', 'gu', 'bn', 'pa', 'or', 'as'];
@@ -55,7 +55,7 @@ function validateMetadata(meta) {
         errors.push(`[${lang}] Missing or empty "${field}"`);
         continue;
       }
-      const len = [...value].length; // Unicode code point length
+      const len = [...value].length;
       if (len > maxLen) {
         errors.push(`[${lang}] "${field}" length ${len} exceeds limit of ${maxLen}`);
       }
@@ -63,6 +63,54 @@ function validateMetadata(meta) {
   }
 
   return errors;
+}
+
+function buildPhonePeMetadataPayload(meta) {
+  const title = [];
+  const description = [];
+  for (const [language, listing] of Object.entries(meta.listings)) {
+    title.push({ country: 'IN', language, value: listing.title });
+    description.push({ country: 'IN', language, value: listing.fullDescription });
+  }
+  return { title, description };
+}
+
+async function cancelActiveReviews(apiBase, pkg, headers) {
+  const versionsUrl = `${apiBase}/devtools/app/app-versions/${encodeURIComponent(pkg)}`;
+  const versionsRes = await fetch(versionsUrl, { method: 'GET', headers });
+  if (!versionsRes.ok) {
+    const body = await versionsRes.text();
+    console.error(`Failed to list app versions (${versionsRes.status}): ${body}`);
+    process.exit(1);
+  }
+  const data = await versionsRes.json();
+  const list = Array.isArray(data) ? data : (data?.data || data?.versions || []);
+  const inReview = list.filter((v) =>
+    String(v?.status || v?.reviewStatus || '').toUpperCase().includes('REVIEW')
+  );
+  if (inReview.length === 0) {
+    console.log(`No in-review submissions found for ${pkg}.`);
+    return;
+  }
+  for (const item of inReview) {
+    const id = item.id ?? item.versionId;
+    if (!id) continue;
+    console.log(`Cancelling in-review submission id=${id} for ${pkg}...`);
+    const cancelRes = await fetch(
+      `${apiBase}/devtools/review/cancel/${encodeURIComponent(pkg)}`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ id }),
+      }
+    );
+    if (!cancelRes.ok && cancelRes.status !== 404) {
+      const body = await cancelRes.text();
+      console.error(`Cancel in-review failed (${cancelRes.status}): ${body}`);
+      process.exit(1);
+    }
+    console.log(`Cancelled review id=${id} (HTTP ${cancelRes.status}).`);
+  }
 }
 
 async function main() {
@@ -89,7 +137,7 @@ async function main() {
   }
 
   const apiToken = process.env.PHONEPE_APPSTORE_API_TOKEN;
-  const apiBase = (process.env.PHONEPE_APPSTORE_API_BASE || 'https://developer-api.indusappstore.com').replace(/\/+$/, '');
+  const apiBase = (process.env.PHONEPE_APPSTORE_API_BASE || 'https://developer-api.phonepeappstore.com').replace(/\/+$/, '');
 
   if (!apiToken) {
     console.error('PHONEPE_APPSTORE_API_TOKEN is not set. Run with --validate-only for local verification.');
@@ -97,32 +145,23 @@ async function main() {
   }
 
   const headers = {
-    Authorization: `Bearer ${apiToken}`,
+    Authorization: `O-Bearer ${apiToken}`,
     'Content-Type': 'application/json',
-    Accept: 'application/json'
+    Accept: 'application/json',
   };
 
   if (cancelInReview) {
-    console.log(`Cancelling in-review submission for ${meta.packageName}...`);
-    const cancelRes = await fetch(
-      `${apiBase}/v1/apps/${encodeURIComponent(meta.packageName)}/submissions/cancel`,
-      { method: 'POST', headers }
-    );
-    if (!cancelRes.ok && cancelRes.status !== 404) {
-      const body = await cancelRes.text();
-      console.error(`Cancel in-review failed (${cancelRes.status}): ${body}`);
-      process.exit(1);
-    }
-    console.log(`Cancel in-review status: ${cancelRes.status}`);
+    await cancelActiveReviews(apiBase, meta.packageName, headers);
   }
 
+  const payload = buildPhonePeMetadataPayload(meta);
   console.log(`Syncing metadata for ${meta.packageName} (${langCount} locales)...`);
   const syncRes = await fetch(
-    `${apiBase}/v1/apps/${encodeURIComponent(meta.packageName)}/metadata`,
+    `${apiBase}/devtools/app/metadata/${encodeURIComponent(meta.packageName)}`,
     {
       method: 'PUT',
       headers,
-      body: JSON.stringify(meta)
+      body: JSON.stringify(payload),
     }
   );
 

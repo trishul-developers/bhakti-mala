@@ -32,7 +32,9 @@ import android.window.OnBackInvokedDispatcher
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executors
 import java.lang.ref.WeakReference
 import java.nio.charset.StandardCharsets
 
@@ -52,11 +54,13 @@ class MainActivity : Activity() {
         private const val REQ_IMPORT_JSON = 1002
         private const val MAX_IMPORT_BYTES = 2 * 1024 * 1024 // 2 MB
         private const val VOLUME_DEBOUNCE_MS = 140L
+        private const val PENDING_EXPORT_FILE = "pending_export.tmp"
     }
 
     private lateinit var rootContainer: FrameLayout
     private var webView: WebView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
 
     @Volatile
     private var volumeCountMode: String = "off"
@@ -70,6 +74,7 @@ class MainActivity : Activity() {
 
     private var pendingExportContent: String? = null
     private var backInvokedCallback: OnBackInvokedCallback? = null
+    private var backCallbackRegistered: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,7 +89,6 @@ class MainActivity : Activity() {
         configureEdgeToEdge()
         restorePersistedSystemBarTheme()
         setContentView(rootContainer)
-        registerPredictiveBack()
         attachFreshWebView()
     }
 
@@ -327,6 +331,7 @@ class MainActivity : Activity() {
             "svg" -> "image/svg+xml"
             "png" -> "image/png"
             "json" -> "application/json"
+            "webmanifest" -> "application/manifest+json"
             "webp" -> "image/webp"
             "woff2" -> "font/woff2"
             "ico" -> "image/x-icon"
@@ -338,6 +343,7 @@ class MainActivity : Activity() {
         return mime.startsWith("text/") ||
             mime == "application/javascript" ||
             mime == "application/json" ||
+            mime == "application/manifest+json" ||
             mime == "image/svg+xml"
     }
 
@@ -372,16 +378,22 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun registerPredictiveBack() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val callback = OnBackInvokedCallback {
+    private fun updatePredictiveBackRegistration(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (enabled && !backCallbackRegistered) {
+            val callback = backInvokedCallback ?: OnBackInvokedCallback {
                 dispatchBackToWeb()
-            }
-            backInvokedCallback = callback
+            }.also { backInvokedCallback = it }
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 callback
             )
+            backCallbackRegistered = true
+        } else if (!enabled && backCallbackRegistered) {
+            backInvokedCallback?.let { callback ->
+                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+            }
+            backCallbackRegistered = false
         }
     }
 
@@ -412,6 +424,11 @@ class MainActivity : Activity() {
 
     internal fun setBackInterceptEnabledInternal(enabled: Boolean) {
         backInterceptEnabled = enabled
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                updatePredictiveBackRegistration(enabled)
+            }
+        }
     }
 
     internal fun setKeepScreenOnInternal(enabled: Boolean) {
@@ -444,6 +461,11 @@ class MainActivity : Activity() {
 
     internal fun launchExportFile(filename: String, mimeType: String, content: String) {
         pendingExportContent = content
+        try {
+            File(cacheDir, PENDING_EXPORT_FILE).writeText(content, StandardCharsets.UTF_8)
+        } catch (_: Throwable) {
+            // In-memory fallback remains available
+        }
         val safeName = filename.ifBlank { "bhakti-mala-backup.json" }
         val safeMime = mimeType.ifBlank { "application/json" }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -456,6 +478,7 @@ class MainActivity : Activity() {
             startActivityForResult(intent, REQ_EXPORT_FILE)
         } catch (_: Throwable) {
             pendingExportContent = null
+            try { File(cacheDir, PENDING_EXPORT_FILE).delete() } catch (_: Throwable) {}
             evalJs("window.BhaktiMalaHost?.onExportResult(false)")
         }
     }
@@ -483,23 +506,37 @@ class MainActivity : Activity() {
 
         when (requestCode) {
             REQ_EXPORT_FILE -> {
-                val content = pendingExportContent
+                val memContent = pendingExportContent
                 pendingExportContent = null
                 val uri = data?.data
-                if (resultCode != RESULT_OK || uri == null || content == null) {
+                val tmpFile = File(cacheDir, PENDING_EXPORT_FILE)
+                if (resultCode != RESULT_OK || uri == null) {
+                    try { tmpFile.delete() } catch (_: Throwable) {}
                     evalJs("window.BhaktiMalaHost?.onExportResult(false)")
                     return
                 }
-                val success = try {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(content.toByteArray(StandardCharsets.UTF_8))
-                        out.flush()
-                        true
-                    } ?: false
-                } catch (_: Throwable) {
-                    false
+                ioExecutor.execute {
+                    val content = memContent ?: try {
+                        if (tmpFile.exists()) tmpFile.readText(StandardCharsets.UTF_8) else null
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    try { tmpFile.delete() } catch (_: Throwable) {}
+                    val success = if (content == null) {
+                        false
+                    } else {
+                        try {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(content.toByteArray(StandardCharsets.UTF_8))
+                                out.flush()
+                                true
+                            } ?: false
+                        } catch (_: Throwable) {
+                            false
+                        }
+                    }
+                    evalJs("window.BhaktiMalaHost?.onExportResult($success)")
                 }
-                evalJs("window.BhaktiMalaHost?.onExportResult($success)")
             }
 
             REQ_IMPORT_JSON -> {
@@ -508,12 +545,16 @@ class MainActivity : Activity() {
                     evalJs("window.BhaktiMalaHost?.onImportResult(null)")
                     return
                 }
-                val jsonText = readBoundedUtf8Text(uri, MAX_IMPORT_BYTES)
-                if (jsonText == null) {
-                    evalJs("window.BhaktiMalaHost?.onImportResult(null)")
-                } else {
-                    val quoted = JSONObject.quote(jsonText)
-                    evalJs("window.BhaktiMalaHost?.onImportResult($quoted)")
+                ioExecutor.execute {
+                    val jsonText = readBoundedUtf8Text(uri, MAX_IMPORT_BYTES)
+                    if (jsonText == null) {
+                        evalJs("window.BhaktiMalaHost?.onImportResult(null)")
+                    } else {
+                        val quoted = JSONObject.quote(jsonText)
+                            .replace("\u2028", "\\u2028")
+                            .replace("\u2029", "\\u2029")
+                        evalJs("window.BhaktiMalaHost?.onImportResult($quoted)")
+                    }
                 }
             }
         }
@@ -552,13 +593,19 @@ class MainActivity : Activity() {
     override fun onPause() {
         applyKeepScreenOnFlag(false)
         applyScreenBrightness(false)
-        evalJs("window.BhaktiMalaHost?.onLifecycle('pause')")
-        webView?.onPause()
+        webView?.evaluateJavascript("window.BhaktiMalaHost?.onLifecycle('pause')", null)
         super.onPause()
+    }
+
+    override fun onStop() {
+        webView?.onPause()
+        webView?.pauseTimers()
+        super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
+        webView?.resumeTimers()
         webView?.onResume()
         if (keepScreenOnRequested) {
             applyKeepScreenOnFlag(true)
@@ -570,12 +617,14 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallbackRegistered) {
             backInvokedCallback?.let { callback ->
                 onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
             }
-            backInvokedCallback = null
+            backCallbackRegistered = false
         }
+        backInvokedCallback = null
+        ioExecutor.shutdownNow()
         mainHandler.removeCallbacksAndMessages(null)
         webView?.let { wv ->
             rootContainer.removeView(wv)
@@ -594,11 +643,12 @@ class MainActivity : Activity() {
         fun isNativeAndroid(): Boolean = true
 
         @JavascriptInterface
-        fun haptic(type: String) {
+        fun haptic(type: String?) {
+            val safeType = type ?: "bead"
             val activity = activityRef.get() ?: return
             activity.runOnUiThread {
                 val view = viewRef.get() ?: return@runOnUiThread
-                when (type.lowercase()) {
+                when (safeType.lowercase()) {
                     "bead", "light", "ui" -> {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
@@ -633,8 +683,8 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun setVolumeCountMode(mode: String) {
-            activityRef.get()?.setVolumeCountModeInternal(mode)
+        fun setVolumeCountMode(mode: String?) {
+            activityRef.get()?.setVolumeCountModeInternal(mode ?: "off")
         }
 
         @JavascriptInterface
@@ -659,18 +709,22 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun setSystemBarTheme(isDark: Boolean, bgHex: String) {
+        fun setSystemBarTheme(isDark: Boolean, bgHex: String?) {
             val activity = activityRef.get() ?: return
             activity.runOnUiThread {
-                activity.applySystemBarTheme(isDark, bgHex, persist = true)
+                activity.applySystemBarTheme(isDark, bgHex ?: DEFAULT_BG_HEX, persist = true)
             }
         }
 
         @JavascriptInterface
-        fun exportFile(filename: String, mimeType: String, content: String) {
+        fun exportFile(filename: String?, mimeType: String?, content: String?) {
             val activity = activityRef.get() ?: return
             activity.runOnUiThread {
-                activity.launchExportFile(filename, mimeType, content)
+                activity.launchExportFile(
+                    filename ?: "bhakti-mala-backup.json",
+                    mimeType ?: "application/json",
+                    content ?: ""
+                )
             }
         }
 

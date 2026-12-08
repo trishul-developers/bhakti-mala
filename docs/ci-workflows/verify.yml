@@ -13,10 +13,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Generate PWA & Android launcher icons
         run: npm run generate-icons
@@ -36,12 +36,31 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: Install Android SDK 36 & Build Tools 36.0.0
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+
+      - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
 
       - name: Assemble Android Debug APK
         working-directory: android
         run: gradle assembleDebug --no-daemon
+
+      - name: Verify zero Android permissions in Debug APK
+        run: |
+          APK=$(ls android/app/build/outputs/apk/debug/*-debug.apk | head -n 1)
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          PERMS=$("$AAPT2" dump permissions "$APK" | grep -E '^uses-permission' || true)
+          if [ -n "$PERMS" ]; then
+            echo "ERROR: Unexpected permissions found in Debug APK:"
+            echo "$PERMS"
+            exit 1
+          fi
+          echo "Verified 0 permissions in $APK"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

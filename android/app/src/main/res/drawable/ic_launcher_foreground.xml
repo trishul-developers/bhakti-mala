@@ -36,11 +36,10 @@
         android:fillColor="#E2BE4D"
         android:pathData="M54,73 m-8.4,0 a8.4,8.4 0 1,0 16.8,0 a8.4,8.4 0 1,0 -16.8,0" />
     <path
-        android:fillColor="#B38728"
+        android:fillColor="#00000000"
         android:pathData="M54,73 m-8.4,0 a8.4,8.4 0 1,0 16.8,0 a8.4,8.4 0 1,0 -16.8,0"
         android:strokeColor="#F6DF92"
-        android:strokeWidth="0.9"
-        android:fillAlpha="0.0" />
+        android:strokeWidth="0.9" />
     <path
         android:fillColor="#FFF1BD"
         android:pathData="M51.4,70.2 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />

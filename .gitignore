@@ -26,3 +26,8 @@ captures/
 .cxx/
 output-metadata.json
 release/
+
+# Generated icon PNG assets (rebuilt via npm run generate-icons)
+www/icons/*.png
+store-assets/icon-512.png
+android/app/src/main/res/mipmap-*/ic_launcher*.png
