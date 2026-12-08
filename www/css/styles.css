@@ -329,13 +329,19 @@ button {
   background: var(--surface);
   border: 1px solid var(--border);
   max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.quick-actions::-webkit-scrollbar {
+  display: none;
 }
 
 .quick-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 36px;
+  min-height: 44px;
   padding: 0 11px;
   border-radius: var(--radius-pill);
   font-size: 0.74rem;
@@ -343,6 +349,7 @@ button {
   color: var(--ink-muted);
   transition: background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .quick-btn svg {
@@ -361,7 +368,7 @@ button {
   color: var(--accent);
 }
 
-@media (max-width: 380px) {
+@media (max-width: 460px) {
   .quick-btn span {
     display: none;
   }
@@ -607,8 +614,9 @@ button {
 }
 
 .sheet-close-btn {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -672,6 +680,9 @@ button {
 
 .chip {
   flex-shrink: 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
   font-size: 0.8rem;
@@ -909,7 +920,7 @@ button {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid var(--border);
 }
 
 .theme-swatches {
@@ -950,7 +961,7 @@ button {
 }
 
 .seg-btn {
-  min-height: 38px;
+  min-height: 44px;
   padding: 6px 8px;
   border-radius: 12px;
   font-size: 0.8rem;
@@ -1090,8 +1101,9 @@ button {
 }
 
 .stepper-btn {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
   border-radius: 50%;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
@@ -1165,7 +1177,10 @@ button {
 }
 
 .pill-btn {
-  padding: 5px 10px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
   border-radius: var(--radius-pill);
   font-size: 0.74rem;
   background: var(--surface-subtle);
@@ -1206,9 +1221,9 @@ button {
   color: var(--ink-muted);
 }
 
-.heatmap-cell[data-level="1"] { background: rgba(227, 155, 62, 0.25); }
-.heatmap-cell[data-level="2"] { background: rgba(227, 155, 62, 0.5); }
-.heatmap-cell[data-level="3"] { background: rgba(227, 155, 62, 0.78); color: var(--accent-ink); }
+.heatmap-cell[data-level="1"] { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.heatmap-cell[data-level="2"] { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+.heatmap-cell[data-level="3"] { background: color-mix(in srgb, var(--accent) 78%, transparent); color: var(--ink); }
 .heatmap-cell[data-level="4"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 
 .breakdown-list {

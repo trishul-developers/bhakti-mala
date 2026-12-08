@@ -21,19 +21,19 @@ const MUHURTA_SLOTS = [
 /*  Local Date & Formatting Helpers                                           */
 /* -------------------------------------------------------------------------- */
 
-function safeT(key, fallback) {
+function safeT(key, fallback, lang = 'en') {
   try {
-    const val = typeof t === 'function' ? t(key) : null;
+    const val = typeof t === 'function' ? t(key, lang) : null;
     return val && val !== key ? val : fallback;
   } catch {
     return fallback;
   }
 }
 
-function safeFormatNum(value) {
+function safeFormatNum(value, lang = 'en') {
   const num = Number.isFinite(Number(value)) ? Number(value) : 0;
   try {
-    return typeof formatNumber === 'function' ? formatNumber(num) : num.toLocaleString();
+    return typeof formatNumber === 'function' ? formatNumber(num, lang) : num.toLocaleString();
   } catch {
     return String(num);
   }
@@ -174,7 +174,9 @@ function extractDayStats(dayRec, filterMantraId, beadsPerMala) {
 /* -------------------------------------------------------------------------- */
 
 function computeStreaks(activeDatesSet, todayIso, graceDayEnabled) {
-  const sortedDates = Array.from(activeDatesSet).sort();
+  const sortedDates = Array.from(activeDatesSet)
+    .filter((iso) => iso <= todayIso)
+    .sort();
   if (sortedDates.length === 0) {
     return { currentStreak: 0, longestStreak: 0 };
   }
@@ -469,7 +471,7 @@ export function computeSummary(state, days = 30, filterMantraId = 'all', todayDa
 /*  2. renderSankalpaRing (SVG Progress Ring)                                 */
 /* -------------------------------------------------------------------------- */
 
-export function renderSankalpaRing(svgEl, completedMalas, targetMalas, accentColor = '#D97706') {
+export function renderSankalpaRing(svgEl, completedMalas, targetMalas, accentColor = '#D97706', lang = 'en') {
   if (!svgEl) return;
 
   const completed = Math.max(0, Number(completedMalas) || 0);
@@ -550,7 +552,7 @@ export function renderSankalpaRing(svgEl, completedMalas, targetMalas, accentCol
   mainText.setAttribute('font-size', '20');
   mainText.setAttribute('font-weight', '700');
   mainText.style.fontVariantNumeric = 'tabular-nums';
-  mainText.textContent = `${safeFormatNum(completed)}/${safeFormatNum(target)}`;
+  mainText.textContent = `${safeFormatNum(completed, lang)}/${safeFormatNum(target, lang)}`;
   svgEl.appendChild(mainText);
 
   const subText = document.createElementNS(SVG_NS, 'text');
@@ -591,7 +593,7 @@ function drawRoundedTopRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export function renderDailyBarChart(canvasEl, seriesDays, targetJaps = 108, themeColors = {}) {
+export function renderDailyBarChart(canvasEl, seriesDays, targetJaps = 108, themeColors = {}, lang = 'en') {
   if (!canvasEl || typeof canvasEl.getContext !== 'function') return;
 
   const data = Array.isArray(seriesDays) ? seriesDays : [];
@@ -714,7 +716,7 @@ export function renderDailyBarChart(canvasEl, seriesDays, targetJaps = 108, them
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const labelText = `${safeT('analytics.target', 'Goal')} ${safeFormatNum(safeTarget)}`;
+    const labelText = `${safeT('analytics.target', 'Goal', lang)} ${safeFormatNum(safeTarget, lang)}`;
     ctx.font = '600 9.5px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = targetLineColor;
     ctx.textAlign = 'right';
@@ -738,7 +740,7 @@ const HEATMAP_LEVEL_COLORS = [
   '#F59E0B',
 ];
 
-export function renderHeatmap(containerEl, heatmapDays, onSelectDay) {
+export function renderHeatmap(containerEl, heatmapDays, onSelectDay, lang = 'en') {
   if (!containerEl) return;
 
   const days = Array.isArray(heatmapDays) ? heatmapDays : [];
@@ -759,7 +761,7 @@ export function renderHeatmap(containerEl, heatmapDays, onSelectDay) {
     btn.dataset.date = day.dateIso || '';
     btn.dataset.level = String(level);
 
-    const tooltip = `${day.label || day.dateIso}: ${safeFormatNum(day.japs)} ${safeT('common.japs', 'japs')} (${safeFormatNum(day.malas)} ${safeT('common.malas', 'malas')})`;
+    const tooltip = `${day.label || day.dateIso}: ${safeFormatNum(day.japs, lang)} ${safeT('beads_label', 'japs', lang)} (${safeFormatNum(day.malas, lang)} ${safeT('mala_label', 'malas', lang)})`;
     btn.title = tooltip;
     btn.setAttribute('aria-label', tooltip);
 
@@ -794,7 +796,7 @@ export function renderHeatmap(containerEl, heatmapDays, onSelectDay) {
 /*  5. renderMantraBreakdown (Horizontal Progress Bars)                       */
 /* -------------------------------------------------------------------------- */
 
-export function renderMantraBreakdown(containerEl, mantraBreakdown, mantras = []) {
+export function renderMantraBreakdown(containerEl, mantraBreakdown, mantras = [], lang = 'en') {
   if (!containerEl) return;
 
   const rows = Array.isArray(mantraBreakdown) ? mantraBreakdown : [];
@@ -803,7 +805,7 @@ export function renderMantraBreakdown(containerEl, mantraBreakdown, mantras = []
   if (rows.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'analytics-empty';
-    empty.textContent = safeT('analytics.noData', 'No sadhana recorded in this period yet.');
+    empty.textContent = safeT('empty_no_data', 'No sadhana recorded in this period yet.', lang);
     empty.style.opacity = '0.7';
     empty.style.fontSize = '0.9rem';
     empty.style.margin = '8px 0';
@@ -866,7 +868,7 @@ export function renderMantraBreakdown(containerEl, mantraBreakdown, mantras = []
     stats.style.fontSize = '0.82rem';
     stats.style.whiteSpace = 'nowrap';
     stats.style.opacity = '0.85';
-    stats.textContent = `${safeFormatNum(row.japs)} · ${row.pct}%`;
+    stats.textContent = `${safeFormatNum(row.japs, lang)} · ${row.pct}%`;
 
     header.appendChild(titleWrap);
     header.appendChild(stats);
@@ -897,7 +899,7 @@ export function renderMantraBreakdown(containerEl, mantraBreakdown, mantras = []
 /*  6. renderMuhurtaChart (5-slot Vedic Muhurta Horizontal Bars)              */
 /* -------------------------------------------------------------------------- */
 
-export function renderMuhurtaChart(containerEl, muhurtaBreakdown) {
+export function renderMuhurtaChart(containerEl, muhurtaBreakdown, lang = 'en') {
   if (!containerEl) return;
 
   containerEl.innerHTML = '';
@@ -925,7 +927,7 @@ export function renderMuhurtaChart(containerEl, muhurtaBreakdown) {
 
     const left = document.createElement('span');
     const nameSpan = document.createElement('strong');
-    nameSpan.textContent = safeT(slot.labelKey, slot.fallback);
+    nameSpan.textContent = safeT(slot.labelKey, slot.fallback, lang);
     const timeSpan = document.createElement('span');
     timeSpan.style.opacity = '0.62';
     timeSpan.style.fontSize = '0.75rem';
@@ -937,7 +939,7 @@ export function renderMuhurtaChart(containerEl, muhurtaBreakdown) {
     const right = document.createElement('span');
     right.style.fontVariantNumeric = 'tabular-nums';
     right.style.opacity = '0.85';
-    right.textContent = `${safeFormatNum(count)} (${pct}%)`;
+    right.textContent = `${safeFormatNum(count, lang)} (${pct}%)`;
 
     header.appendChild(left);
     header.appendChild(right);
