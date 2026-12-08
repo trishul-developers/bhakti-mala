@@ -10,6 +10,7 @@ const hostHandlers = {
   onBackPressed: null,
   onLifecycle: null,
   onImportResult: null,
+  onExportResult: null,
 };
 
 function getNativeBridge() {
@@ -48,7 +49,9 @@ export function haptic(type = 'bead') {
       ui: 10,
       undo: [10, 25, 10],
       meru: [20, 40, 35],
+      quarter: [20, 40, 35],
       mala: [30, 50, 30, 50, 60],
+      mala_complete: [30, 50, 30, 50, 60],
       heavy: 40,
     };
     try {
@@ -240,13 +243,14 @@ export function requestImportJson() {
 
 /**
  * Registers callbacks invoked by the native Android host via `window.BhaktiMalaHost`.
- * @param {{ onVolumeKey?: Function, onBackPressed?: Function, onLifecycle?: Function, onImportResult?: Function }} handlers
+ * @param {{ onVolumeKey?: Function, onBackPressed?: Function, onLifecycle?: Function, onImportResult?: Function, onExportResult?: Function }} handlers
  */
 export function registerHostHandlers(handlers = {}) {
   if (typeof handlers.onVolumeKey === 'function') hostHandlers.onVolumeKey = handlers.onVolumeKey;
   if (typeof handlers.onBackPressed === 'function') hostHandlers.onBackPressed = handlers.onBackPressed;
   if (typeof handlers.onLifecycle === 'function') hostHandlers.onLifecycle = handlers.onLifecycle;
   if (typeof handlers.onImportResult === 'function') hostHandlers.onImportResult = handlers.onImportResult;
+  if (typeof handlers.onExportResult === 'function') hostHandlers.onExportResult = handlers.onExportResult;
 }
 
 if (typeof window !== 'undefined') {
@@ -271,6 +275,11 @@ if (typeof window !== 'undefined') {
     onImportResult(jsonStr) {
       if (typeof hostHandlers.onImportResult === 'function') {
         hostHandlers.onImportResult(jsonStr);
+      }
+    },
+    onExportResult(success) {
+      if (typeof hostHandlers.onExportResult === 'function') {
+        hostHandlers.onExportResult(Boolean(success));
       }
     },
   };

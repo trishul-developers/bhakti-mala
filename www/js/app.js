@@ -63,9 +63,16 @@ import {
 
 const MALA_COMPLETION_DETENT_MS = 450;
 const DHYANA_EXIT_HOLD_MS = 1200;
-const KEEP_SCREEN_IDLE_MS = 10 * 60 * 1000; // 10 minutes
-const PACE_WINDOW_MS = 60 * 1000; // rolling 60s window for japs/min
+const KEEP_SCREEN_IDLE_MS = 10 * 60 * 1000;
+const PACE_WINDOW_MS = 60 * 1000;
 const SHEET_IDS = ['sheetMantras', 'sheetStudio', 'sheetAnalytics', 'sheetSettings'];
+
+const SHEET_DOCK_BTN = {
+  sheetMantras: 'btnOpenMantras',
+  sheetStudio: 'btnOpenStudio',
+  sheetAnalytics: 'btnOpenAnalytics',
+  sheetSettings: 'btnOpenSettings',
+};
 
 let state = null;
 let canvas = null;
@@ -76,8 +83,9 @@ let dhyanaActive = false;
 let confirmCallback = null;
 let editingMantraId = null;
 
-let analyticsPeriodDays = 30;
-let analyticsFilterMantraId = 'all';
+let mantraSearchQuery = '';
+let selectedDeityFilter = 'all';
+let analyticsPeriodDays = 7;
 
 let lastTapTs = 0;
 let detentUntilTs = 0;
@@ -89,33 +97,23 @@ let toastTimerId = null;
 let dhyanaHoldRafId = null;
 let dhyanaHoldStartTs = 0;
 
-// Timestamps of chants in current session for live pace (japs/min)
 const recentTapTimestamps = [];
 
 /* -------------------------------------------------------------------------- */
-/*  Defensive DOM & Translation Helpers                                       */
+/*  DOM, Localization & State Helpers                                         */
 /* -------------------------------------------------------------------------- */
 
 function byId(id) {
   return document.getElementById(id);
 }
 
-function firstEl(...ids) {
-  for (const id of ids) {
-    const el = document.getElementById(id);
-    if (el) return el;
-  }
-  return null;
+function getLang() {
+  return getSetting('language', 'en') || 'en';
 }
 
-function setText(elOrIds, text) {
-  const el = Array.isArray(elOrIds) ? firstEl(...elOrIds) : typeof elOrIds === 'string' ? byId(elOrIds) : elOrIds;
-  if (el) el.textContent = text;
-}
-
-function safeT(key, fallback) {
+function safeT(key, fallback, vars = null) {
   try {
-    const val = typeof t === 'function' ? t(key) : null;
+    const val = t(key, getLang(), vars);
     return val && val !== key ? val : fallback;
   } catch {
     return fallback;
@@ -125,48 +123,10 @@ function safeT(key, fallback) {
 function safeFmt(n) {
   const num = Number.isFinite(Number(n)) ? Number(n) : 0;
   try {
-    return typeof formatNumber === 'function' ? formatNumber(num) : num.toLocaleString();
+    return formatNumber(num, getLang());
   } catch {
     return String(num);
   }
-}
-
-function getActiveMantra() {
-  const activeId = state?.activeMantraId;
-  const found =
-    (typeof getMantraById === 'function' ? getMantraById(state, activeId) : null) ||
-    (typeof getMantraById === 'function' ? getMantraById(activeId) : null);
-  if (found) return found;
-  const all = getAllMantrasList();
-  return all.find((m) => m.id === activeId) || all[0] || BUILT_IN_MANTRAS?.[0] || {
-    id: 'om-namah-shivaya',
-    name: 'Om Namah Shivaya',
-    devanagari: 'ॐ नमः शिवाय',
-    beadsPerMala: 108,
-  };
-}
-
-function getAllMantrasList() {
-  try {
-    const list = getAllMantras(state);
-    if (Array.isArray(list) && list.length > 0) return list;
-  } catch {
-    // Fallback below
-  }
-  const builtIn = Array.isArray(BUILT_IN_MANTRAS) ? BUILT_IN_MANTRAS : [];
-  const custom = Array.isArray(state?.customMantras) ? state.customMantras : [];
-  return [...builtIn, ...custom];
-}
-
-function getBeadsPerMala() {
-  const mantra = getActiveMantra();
-  const n = Number(mantra?.beadsPerMala ?? state?.settings?.beadsPerMala ?? 108);
-  return Number.isFinite(n) && n > 0 ? Math.round(n) : 108;
-}
-
-function getTodayRecord() {
-  const iso = getTodayIso();
-  return state?.history?.[iso] || { japs: 0, malas: 0 };
 }
 
 function getSetting(key, fallback) {
@@ -180,51 +140,102 @@ function updateSetting(key, value) {
   saveState(state);
 }
 
+function getAllMantrasList() {
+  return getAllMantras(state?.customMantras || []);
+}
+
+function getActiveMantra() {
+  return getMantraById(state?.activeMantraId || 'ram', state?.customMantras || []);
+}
+
+function getMantraPrimaryText(m) {
+  if (!m) return '';
+  const script = getSetting('script', 'devanagari');
+  return m.scripts?.[script] || m.scripts?.devanagari || m.scripts?.iast || m.id;
+}
+
+function getMantraSubText(m) {
+  if (!m) return '';
+  const script = getSetting('script', 'devanagari');
+  if (script === 'iast') {
+    return m.scripts?.devanagari || m.deity || '';
+  }
+  return m.scripts?.iast || m.deity || '';
+}
+
+function getMantraMeaningText(m) {
+  if (!m?.meaning) return '';
+  if (typeof m.meaning === 'string') return m.meaning;
+  const lang = getLang();
+  return m.meaning[lang] || m.meaning.en || m.meaning.hi || '';
+}
+
+function getBeadsPerMala() {
+  const n = Number(state?.settings?.malaLength || 108);
+  return [27, 54, 108].includes(n) ? n : 108;
+}
+
+function getTodayRecord() {
+  const iso = getTodayIso();
+  return state?.daily?.[iso] || { japs: 0, malas: 0 };
+}
+
+function syncAudioConfig() {
+  if (!audio) return;
+  const soundMode = getSetting('soundMode', 'bead');
+  const engineMode = soundMode === 'mute' ? 'silent' : soundMode === 'bell' ? 'chime' : soundMode;
+  audio.setConfig({
+    soundMode: engineMode,
+    volume: Number(getSetting('volume', 0.75)),
+    beadMaterial: getSetting('beadMaterial', 'rudraksha'),
+    droneEnabled: Boolean(getSetting('droneEnabled', false)),
+    droneShruti: getSetting('shruti', 'C3'),
+  });
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Toast & Confirmation Modal                                                */
 /* -------------------------------------------------------------------------- */
 
 function showToast(message, durationMs = 2400) {
-  const toastEl = firstEl('toast', 'appToast', 'toastMessage');
+  const toastEl = byId('toast');
   if (!toastEl || !message) return;
   toastEl.textContent = message;
   toastEl.hidden = false;
-  toastEl.classList.add('show', 'visible');
   clearTimeout(toastTimerId);
   toastTimerId = setTimeout(() => {
-    toastEl.classList.remove('show', 'visible');
+    toastEl.hidden = true;
   }, durationMs);
 }
 
 function openConfirmModal(title, message, onConfirm) {
-  const modal = firstEl('confirmModal', 'modalConfirm');
+  const modal = byId('confirmModal');
   if (!modal) {
-    if (typeof window.confirm === 'function') {
-      if (window.confirm(`${title}\n\n${message}`)) onConfirm();
-    } else {
+    if (typeof window.confirm === 'function' && window.confirm(`${title}\n\n${message}`)) {
       onConfirm();
     }
     return;
   }
 
   confirmCallback = onConfirm;
-  setText(['confirmTitle', 'confirmModalTitle'], title);
-  setText(['confirmMessage', 'confirmModalMessage'], message);
+  const titleEl = byId('confirmTitle');
+  const msgEl = byId('confirmMessage');
+  if (titleEl) titleEl.textContent = title;
+  if (msgEl) msgEl.textContent = message;
   modal.hidden = false;
-  modal.classList.add('open', 'active');
-  modal.setAttribute('aria-hidden', 'false');
   syncBackIntercept();
 }
 
 function closeConfirmModal() {
-  const modal = firstEl('confirmModal', 'modalConfirm');
+  const modal = byId('confirmModal');
   confirmCallback = null;
-  if (modal) {
-    modal.classList.remove('open', 'active');
-    modal.setAttribute('aria-hidden', 'true');
-    modal.hidden = true;
-  }
+  if (modal) modal.hidden = true;
   syncBackIntercept();
+}
+
+function isConfirmModalOpen() {
+  const modal = byId('confirmModal');
+  return Boolean(modal && !modal.hidden);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -252,52 +263,37 @@ function releaseKeepScreenOn() {
   }
 }
 
-function isConfirmModalOpen() {
-  const modal = firstEl('confirmModal', 'modalConfirm');
-  return Boolean(modal && !modal.hidden && (modal.classList.contains('open') || modal.classList.contains('active')));
-}
-
 function syncBackIntercept() {
   const anyOverlayOpen = Boolean(activeSheetId || dhyanaActive || isConfirmModalOpen());
   setBackInterceptEnabled(anyOverlayOpen);
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Theme, Language & Bridge Sync                                             */
+/*  Theme & Language Sync                                                     */
 /* -------------------------------------------------------------------------- */
 
 function getThemeMeta(themeId) {
-  if (Array.isArray(THEMES)) {
-    return THEMES.find((th) => th.id === themeId) || THEMES[0] || null;
-  }
-  if (THEMES && typeof THEMES === 'object') {
-    return THEMES[themeId] || Object.values(THEMES)[0] || null;
-  }
-  return null;
+  return THEMES[themeId] || THEMES.dhyana;
 }
 
 function applyTheme(themeId) {
   const meta = getThemeMeta(themeId);
-  const resolvedId = meta?.id || themeId || 'saffron-sandalwood';
+  const resolvedId = meta.id;
   document.documentElement.dataset.theme = resolvedId;
 
-  const bgColor = meta?.bg || meta?.background || meta?.surface || (meta?.isDark ? '#120E0B' : '#FFF8F0');
-  const isDark = Boolean(meta?.isDark ?? meta?.dark ?? (resolvedId.includes('dark') || resolvedId.includes('night') || resolvedId.includes('amoled')));
-
-  const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', bgColor);
-
-  setSystemBarTheme(bgColor, isDark);
-  canvas?.setTheme?.(resolvedId, meta);
+  const isDark = Boolean(meta.isDark);
+  const bgHex = meta.bg || '#000000';
+  setSystemBarTheme(isDark, bgHex);
+  canvas?.setTheme(resolvedId);
 }
 
 function applyLanguage(langCode) {
   const lang = langCode || getSetting('language', 'en');
   document.documentElement.lang = lang;
   try {
-    applyTranslations(lang);
+    applyTranslations(lang, document);
   } catch {
-    // Defensive against partial DOM
+    // Non-fatal in partial DOM
   }
 }
 
@@ -334,55 +330,75 @@ function updateHud() {
   const beadsPerMala = getBeadsPerMala();
   const currentBead = Math.max(0, Number(state?.currentBead) || 0);
   const today = getTodayRecord();
-  const dailySankalpa = Number(getSetting('dailySankalpa', getSetting('dailySankalpaMalas', 1))) || 1;
+  const dailySankalpa = Math.max(1, Number(getSetting('dailySankalpaMalas', 1)) || 1);
   const paceJpm = computeCurrentPaceJpm();
 
-  setText(['beadCount', 'hudBeadCount', 'currentBeadCount'], safeFmt(currentBead));
-  setText(['beadTotal', 'hudBeadTotal', 'beadsPerMalaDisplay'], `/ ${safeFmt(beadsPerMala)}`);
-  setText(['malaCount', 'hudMalaCount', 'todayMalasCount'], safeFmt(today.malas || 0));
-  setText(['todayJapsCount', 'hudTodayJaps'], safeFmt(today.japs || 0));
-  setText(['lifetimeJapsCount', 'hudLifetimeJaps'], safeFmt(state?.lifetimeJaps || 0));
-  setText(['sankalpaHud', 'hudSankalpa'], `${safeFmt(today.malas || 0)} / ${safeFmt(dailySankalpa)}`);
+  const activeTextEl = byId('activeMantraText');
+  if (activeTextEl) activeTextEl.textContent = getMantraPrimaryText(mantra);
 
-  setText(['activeMantraDevanagari', 'mantraDevanagariDisplay', 'hudMantraDevanagari'], mantra?.devanagari || mantra?.sanskrit || mantra?.name || '');
-  setText(['activeMantraName', 'mantraNameDisplay', 'hudMantraName'], mantra?.name || '');
-  setText(['activeMantraMeaning', 'mantraMeaningDisplay'], mantra?.meaning || '');
+  const activeSubEl = byId('activeMantraSub');
+  if (activeSubEl) activeSubEl.textContent = getMantraSubText(mantra);
 
-  try {
-    const muhurta = getCurrentMuhurta();
-    setText(['hudMuhurta', 'currentMuhurtaLabel'], safeT(`muhurta.${muhurta}`, muhurta));
-  } catch {
-    // ignore
+  const badgeEl = byId('sessionMalaBadge');
+  if (badgeEl) {
+    badgeEl.textContent = `Mala ${safeFmt(today.malas || 0)} · ${safeFmt(currentBead)}/${safeFmt(beadsPerMala)}`;
   }
-  setText(['hudPace', 'sessionPace'], paceJpm > 0 ? `${safeFmt(paceJpm)} ${safeT('hud.japsPerMin', 'japs/min')}` : '—');
 
-  setText(['dhyanaBeadCount', 'veilBeadCount'], `${safeFmt(currentBead)} / ${safeFmt(beadsPerMala)}`);
-  setText(['dhyanaMalaCount', 'veilMalaCount'], `${safeFmt(today.malas || 0)} ${safeT('common.malas', 'Malas')}`);
-  setText(['dhyanaMantraText', 'veilMantraText'], mantra?.devanagari || mantra?.name || '');
+  const barEl = byId('topSankalpaBar');
+  if (barEl) {
+    const pct = Math.min(100, Math.round(((today.malas || 0) / dailySankalpa) * 100));
+    barEl.style.width = `${pct}%`;
+  }
+
+  const beadEl = byId('beadCountDisplay');
+  if (beadEl) beadEl.textContent = safeFmt(currentBead);
+
+  const targetEl = byId('beadTargetDisplay');
+  if (targetEl) targetEl.textContent = safeFmt(beadsPerMala);
+
+  const paceEl = byId('sessionPaceDisplay');
+  if (paceEl) {
+    paceEl.textContent = paceJpm > 0
+      ? `${safeFmt(paceJpm)} japs/min`
+      : safeT('tap_to_chant', 'Tap or glide bead');
+  }
+
+  const dhyanaCountEl = byId('dhyanaCount');
+  if (dhyanaCountEl) dhyanaCountEl.textContent = `${safeFmt(currentBead)} / ${safeFmt(beadsPerMala)}`;
+
+  const dhyanaMalaEl = byId('dhyanaMalaCount');
+  if (dhyanaMalaEl) dhyanaMalaEl.textContent = `Mala ${safeFmt(today.malas || 0)}`;
 
   const btnAuto = byId('btnAutoChant');
   if (btnAuto) {
-    btnAuto.classList.toggle('active', autoChantActive);
+    btnAuto.classList.toggle('is-active', autoChantActive);
     btnAuto.setAttribute('aria-pressed', String(autoChantActive));
   }
+
   const btnDrone = byId('btnDroneToggle');
   const droneOn = Boolean(getSetting('droneEnabled', false));
   if (btnDrone) {
-    btnDrone.classList.toggle('active', droneOn);
+    btnDrone.classList.toggle('is-active', droneOn);
     btnDrone.setAttribute('aria-pressed', String(droneOn));
-  }
-
-  const hudRing = byId('hudSankalpaRing');
-  if (hudRing) {
-    renderSankalpaRing(hudRing, today.malas || 0, dailySankalpa);
   }
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Core Bead Advancement Flow (with Debounce + 450ms Reverent Detent)        */
+/*  Core Bead Advancement Flow (Debounce + 450ms Reverent Detent)             */
 /* -------------------------------------------------------------------------- */
 
-function handleChant(tapX, tapY) {
+function spawnDhyanaRipple(x, y) {
+  const container = byId('dhyanaRippleContainer');
+  if (!container || typeof x !== 'number' || typeof y !== 'number') return;
+  const ripple = document.createElement('span');
+  ripple.className = 'dhyana-ripple';
+  ripple.style.left = `${x}px`;
+  ripple.style.top = `${y}px`;
+  container.appendChild(ripple);
+  setTimeout(() => ripple.remove(), 780);
+}
+
+function handleChant(tapX = null, tapY = null) {
   const now = Date.now();
   const minDebounce = Math.max(0, Number(getSetting('minTapDebounceMs', 120)) || 0);
 
@@ -394,73 +410,53 @@ function handleChant(tapX, tapY) {
   recordPaceSample(now);
 
   const beadsPerMala = getBeadsPerMala();
-  const prevBead = Number(state?.currentBead) || 0;
-  const prevTodayMalas = Number(getTodayRecord()?.malas) || 0;
-
   const result = recordChant(state, 1);
-  if (result && typeof result === 'object' && result.state) {
-    state = result.state;
-  }
-  saveState(state);
+  if (result?.state) state = result.state;
 
-  const newBead = Number(state?.currentBead) || 0;
-  const newTodayMalas = Number(getTodayRecord()?.malas) || 0;
-
-  const isMalaComplete = Boolean(
-    result?.malaCompleted ||
-    result?.completedMala ||
-    (newTodayMalas > prevTodayMalas) ||
-    (prevBead === beadsPerMala - 1 && (newBead === 0 || newBead === beadsPerMala))
-  );
-
+  const newBead = Number(state.currentBead) || 0;
+  const isMalaComplete = Boolean(result?.completedMalas > 0);
   const q1 = Math.round(beadsPerMala * 0.25);
   const q2 = Math.round(beadsPerMala * 0.5);
   const q3 = Math.round(beadsPerMala * 0.75);
-  const isQuarter =
-    !isMalaComplete &&
-    (Boolean(result?.quarterCompleted) ||
-      (newBead > 0 && (newBead === q1 || newBead === q2 || newBead === q3)));
+  const isQuarter = !isMalaComplete && newBead > 0 && (newBead === q1 || newBead === q2 || newBead === q3);
 
-  canvas?.advanceBead?.(1, {
-    x: tapX,
-    y: tapY,
-    currentBead: newBead,
-    beadsPerMala,
-    malaCompleted: isMalaComplete,
-    quarterCompleted: isQuarter,
+  const mantra = getActiveMantra();
+  canvas?.advanceBead(1, {
+    isQuarter,
+    isMalaComplete,
+    mantraText: getMantraPrimaryText(mantra),
+    tapX,
+    tapY,
   });
 
-  const soundEnabled = getSetting('soundEnabled', true);
+  if (dhyanaActive && tapX !== null && tapY !== null) {
+    spawnDhyanaRipple(tapX, tapY);
+  }
+
   const soundMode = getSetting('soundMode', 'bead');
-  const hapticsEnabled = getSetting('hapticsEnabled', true);
+  const hapticsEnabled = Boolean(getSetting('hapticsEnabled', true));
   const beadMaterial = getSetting('beadMaterial', 'rudraksha');
 
-  audio?.resume?.();
+  audio?.unlock();
+  syncAudioConfig();
 
   if (isMalaComplete) {
     detentUntilTs = now + MALA_COMPLETION_DETENT_MS;
-    if (soundEnabled && getSetting('malaBellEnabled', true)) {
-      if (typeof audio?.playGhanta === 'function') audio.playGhanta();
-      else audio?.playMalaComplete?.();
-    }
-    canvas?.triggerPushpanjali?.();
+    if (soundMode !== 'mute') audio?.playMalaComplete();
+    canvas?.triggerPushpanjali();
     if (hapticsEnabled) haptic('mala_complete');
-    showToast(
-      `${safeT('toast.malaComplete', 'Mala complete!')} (${safeFmt(newTodayMalas)} ${safeT('common.today', 'today')})`
-    );
+    const today = getTodayRecord();
+    showToast(`${safeT('toast_mala_complete', 'Mala Complete!')} (${safeFmt(today.malas)})`);
   } else if (isQuarter) {
-    if (soundEnabled && getSetting('quarterChimeEnabled', true)) {
-      audio?.playQuarterChime?.();
-    }
+    if (soundMode !== 'mute') audio?.playQuarterChime();
     if (hapticsEnabled) haptic('quarter');
   } else {
-    if (soundEnabled && soundMode !== 'silent') {
-      if (soundMode === 'om') {
-        if (typeof audio?.playOmChant === 'function') audio.playOmChant();
-        else audio?.playOm?.();
-      } else {
-        audio?.playBeadClick?.(beadMaterial);
-      }
+    if (soundMode === 'om') {
+      audio?.playOmChant();
+    } else if (soundMode === 'bell') {
+      audio?.playQuarterChime();
+    } else if (soundMode === 'bead') {
+      audio?.playBead(beadMaterial);
     }
     if (hapticsEnabled) haptic('bead');
   }
@@ -472,62 +468,51 @@ function handleChant(tapX, tapY) {
 function handleUndo() {
   touchActivity();
   const result = undoChant(state);
-  if (result === false) return;
-  if (result && typeof result === 'object' && result.state) {
-    state = result.state;
-  }
-  saveState(state);
+  if (!result?.undone) return;
+  state = result.state;
 
-  if (typeof canvas?.advanceBead === 'function') {
-    canvas.advanceBead(-1, { currentBead: state.currentBead });
-  } else {
-    canvas?.setBead?.(state.currentBead);
-  }
+  canvas?.advanceBead(-1);
+  canvas?.setProgress(state.currentBead, getBeadsPerMala());
 
   if (getSetting('hapticsEnabled', true)) {
-    haptic('bead');
+    haptic('undo');
   }
   updateHud();
 }
 
 function handleInstantMala() {
   touchActivity();
-  const now = Date.now();
-  detentUntilTs = now + MALA_COMPLETION_DETENT_MS;
+  detentUntilTs = Date.now() + MALA_COMPLETION_DETENT_MS;
 
   const result = completeMalaInstant(state);
-  if (result && typeof result === 'object' && result.state) {
-    state = result.state;
-  }
-  saveState(state);
+  if (result?.state) state = result.state;
 
-  canvas?.triggerPushpanjali?.();
-  audio?.resume?.();
-  if (getSetting('soundEnabled', true) && getSetting('malaBellEnabled', true)) {
-    if (typeof audio?.playGhanta === 'function') audio.playGhanta();
-    else audio?.playMalaComplete?.();
+  canvas?.triggerPushpanjali();
+  canvas?.setProgress(state.currentBead, getBeadsPerMala());
+
+  audio?.unlock();
+  syncAudioConfig();
+  if (getSetting('soundMode', 'bead') !== 'mute') {
+    audio?.playMalaComplete();
   }
   if (getSetting('hapticsEnabled', true)) {
     haptic('mala_complete');
   }
 
   const today = getTodayRecord();
-  showToast(
-    `${safeT('toast.instantMala', '+108 Mala logged')} · ${safeFmt(today.malas)} ${safeT('common.malas', 'Malas')}`
-  );
+  showToast(`+${safeFmt(getBeadsPerMala())} · Mala ${safeFmt(today.malas)}`);
   updateHud();
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Auto-Chant Pacer & Sacred Drone Toggle                                    */
+/*  Auto-Chant Pacer & Sacred Tanpura Drone                                   */
 /* -------------------------------------------------------------------------- */
 
 function scheduleNextAutoChant() {
   if (!autoChantActive) return;
-  const bpm = Math.max(6, Math.min(120, Number(getSetting('autoChantBpm', 30)) || 30));
+  const bpm = Math.max(15, Math.min(120, Number(getSetting('autoChantBpm', 40)) || 40));
   const baseIntervalMs = Math.round(60000 / bpm);
-  const now = Date.now();
-  const waitMs = Math.max(baseIntervalMs, detentUntilTs - now + 40);
+  const waitMs = Math.max(baseIntervalMs, detentUntilTs - Date.now() + 40);
 
   clearTimeout(autoChantTimerId);
   autoChantTimerId = setTimeout(() => {
@@ -541,12 +526,10 @@ function startAutoChant() {
   if (autoChantActive) return;
   autoChantActive = true;
   touchActivity();
-  audio?.resume?.();
+  audio?.unlock();
   updateHud();
   scheduleNextAutoChant();
-  showToast(
-    `${safeT('toast.autoChantOn', 'Auto-chant active')} (${getSetting('autoChantBpm', 30)} BPM)`
-  );
+  showToast(`Auto-chant (${getSetting('autoChantBpm', 40)} BPM)`);
 }
 
 function stopAutoChant(silent = false) {
@@ -556,7 +539,7 @@ function stopAutoChant(silent = false) {
   autoChantTimerId = null;
   updateHud();
   if (wasActive && !silent) {
-    showToast(safeT('toast.autoChantOff', 'Auto-chant paused'));
+    showToast('Auto-chant paused');
   }
 }
 
@@ -565,26 +548,30 @@ function toggleAutoChant() {
   else startAutoChant();
 }
 
-function toggleDrone() {
-  const next = !Boolean(getSetting('droneEnabled', false));
+function setDroneState(enabled, showFeedback = true) {
+  const next = Boolean(enabled);
   updateSetting('droneEnabled', next);
-  audio?.resume?.();
+  audio?.unlock();
+  syncAudioConfig();
 
-  const pitch = getSetting('dronePitch', 'C#');
-  if (next) {
-    if (typeof audio?.startDrone === 'function') audio.startDrone(pitch);
-    else audio?.setDrone?.(true, pitch);
-    showToast(safeT('toast.droneOn', 'Tanpura drone on'));
-  } else {
-    if (typeof audio?.stopDrone === 'function') audio.stopDrone();
-    else audio?.setDrone?.(false);
-    showToast(safeT('toast.droneOff', 'Tanpura drone off'));
+  const shruti = getSetting('shruti', 'C3');
+  audio?.setDrone(next, shruti);
+
+  const studioToggle = byId('studioDroneToggle');
+  if (studioToggle) studioToggle.checked = next;
+
+  if (showFeedback) {
+    showToast(next ? `Tanpura drone on (${shruti})` : 'Tanpura drone off');
   }
   updateHud();
 }
 
+function toggleDrone() {
+  setDroneState(!Boolean(getSetting('droneEnabled', false)), true);
+}
+
 /* -------------------------------------------------------------------------- */
-/*  Dhyana AMOLED Veil (Tap to Chant + 1.2s Hold-to-Exit Radial Ring)         */
+/*  Dhyana True-AMOLED Veil (Tap to Chant + 1.2s Hold-to-Exit Radial Ring)    */
 /* -------------------------------------------------------------------------- */
 
 function enterDhyanaVeil() {
@@ -594,11 +581,9 @@ function enterDhyanaVeil() {
   closeAllSheets();
   dhyanaActive = true;
   veil.hidden = false;
-  veil.classList.add('active', 'open');
-  veil.setAttribute('aria-hidden', 'false');
 
   setScreenDimmed(true);
-  canvas?.setDhyanaVeil?.(true);
+  canvas?.setDhyanaVeil(true);
   touchActivity();
   syncBackIntercept();
   updateHud();
@@ -608,27 +593,18 @@ function exitDhyanaVeil() {
   cancelDhyanaExitHold();
   const veil = byId('dhyanaVeil');
   dhyanaActive = false;
-  if (veil) {
-    veil.classList.remove('active', 'open');
-    veil.setAttribute('aria-hidden', 'true');
-    veil.hidden = true;
-  }
+  if (veil) veil.hidden = true;
 
   setScreenDimmed(false);
-  canvas?.setDhyanaVeil?.(false);
+  canvas?.setDhyanaVeil(false);
   syncBackIntercept();
 }
 
 function updateDhyanaExitRing(progress) {
   const clamped = Math.max(0, Math.min(1, progress));
-  const exitBtn = byId('dhyanaExitBtn');
-  if (exitBtn) {
-    exitBtn.style.setProperty('--hold-progress', clamped.toFixed(3));
-    exitBtn.classList.toggle('holding', clamped > 0);
-  }
-  const ringCircle = firstEl('dhyanaExitRing', 'dhyanaExitProgress');
+  const ringCircle = byId('dhyanaExitRing');
   if (ringCircle) {
-    const r = Number(ringCircle.getAttribute('r')) || 22;
+    const r = Number(ringCircle.getAttribute('r')) || 28;
     const circ = 2 * Math.PI * r;
     ringCircle.style.strokeDasharray = String(circ);
     ringCircle.style.strokeDashoffset = String(circ * (1 - clamped));
@@ -641,8 +617,7 @@ function startDhyanaExitHold(e) {
   dhyanaHoldStartTs = performance.now();
 
   const step = (now) => {
-    const elapsed = now - dhyanaHoldStartTs;
-    const progress = elapsed / DHYANA_EXIT_HOLD_MS;
+    const progress = (now - dhyanaHoldStartTs) / DHYANA_EXIT_HOLD_MS;
     updateDhyanaExitRing(progress);
     if (progress >= 1) {
       dhyanaHoldRafId = null;
@@ -668,15 +643,13 @@ function cancelDhyanaExitHold(e) {
 function bindDhyanaVeil() {
   const veil = byId('dhyanaVeil');
   const exitBtn = byId('dhyanaExitBtn');
-  const openBtn = firstEl('btnDhyana', 'btnDhyanaVeil');
+  const openBtn = byId('btnEnterDhyana');
 
   openBtn?.addEventListener('click', enterDhyanaVeil);
 
   if (veil) {
     veil.addEventListener('pointerdown', (e) => {
-      if (exitBtn && (e.target === exitBtn || exitBtn.contains(e.target))) {
-        return;
-      }
+      if (exitBtn && (e.target === exitBtn || exitBtn.contains(e.target))) return;
       handleChant(e.clientX, e.clientY);
     });
   }
@@ -702,27 +675,24 @@ function openSheet(sheetId) {
   if (activeSheetId && activeSheetId !== sheetId) {
     const prev = byId(activeSheetId);
     if (prev) {
-      prev.classList.remove('open', 'active');
-      prev.setAttribute('aria-hidden', 'true');
+      prev.classList.remove('is-open');
       prev.hidden = true;
     }
   }
 
   activeSheetId = sheetId;
   target.hidden = false;
-  target.classList.add('open', 'active');
-  target.setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => target.classList.add('is-open'));
 
   const backdrop = byId('sheetBackdrop');
   if (backdrop) {
     backdrop.hidden = false;
-    backdrop.classList.add('open', 'active', 'visible');
+    requestAnimationFrame(() => backdrop.classList.add('is-open'));
   }
 
-  document.querySelectorAll('[data-open-sheet]').forEach((btn) => {
-    const isMatch = btn.dataset.openSheet === sheetId;
-    btn.classList.toggle('active', isMatch);
-    btn.setAttribute('aria-expanded', String(isMatch));
+  Object.entries(SHEET_DOCK_BTN).forEach(([id, btnId]) => {
+    const btn = byId(btnId);
+    if (btn) btn.classList.toggle('is-active', id === sheetId);
   });
 
   if (sheetId === 'sheetMantras') renderMantrasSheet();
@@ -737,8 +707,7 @@ function closeAllSheets() {
   SHEET_IDS.forEach((id) => {
     const el = byId(id);
     if (el) {
-      el.classList.remove('open', 'active');
-      el.setAttribute('aria-hidden', 'true');
+      el.classList.remove('is-open');
       el.hidden = true;
     }
   });
@@ -746,113 +715,144 @@ function closeAllSheets() {
 
   const backdrop = byId('sheetBackdrop');
   if (backdrop) {
-    backdrop.classList.remove('open', 'active', 'visible');
+    backdrop.classList.remove('is-open');
     backdrop.hidden = true;
   }
 
-  document.querySelectorAll('[data-open-sheet]').forEach((btn) => {
-    btn.classList.remove('active');
-    btn.setAttribute('aria-expanded', 'false');
+  Object.values(SHEET_DOCK_BTN).forEach((btnId) => {
+    byId(btnId)?.classList.remove('is-active');
   });
 
   syncBackIntercept();
 }
 
 function bindSheetNavigation() {
-  document.querySelectorAll('[data-open-sheet]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const targetId = btn.dataset.openSheet;
-      if (activeSheetId === targetId) closeAllSheets();
-      else openSheet(targetId);
+  Object.entries(SHEET_DOCK_BTN).forEach(([sheetId, btnId]) => {
+    byId(btnId)?.addEventListener('click', () => {
+      if (activeSheetId === sheetId) closeAllSheets();
+      else openSheet(sheetId);
     });
   });
 
-  const navMap = [
-    [['btnMantras', 'navMantras', 'btnOpenMantras'], 'sheetMantras'],
-    [['btnStudio', 'navStudio', 'btnOpenStudio'], 'sheetStudio'],
-    [['btnAnalytics', 'navAnalytics', 'btnOpenAnalytics'], 'sheetAnalytics'],
-    [['btnSettings', 'navSettings', 'btnOpenSettings'], 'sheetSettings'],
-  ];
-  navMap.forEach(([ids, sheetId]) => {
-    const el = firstEl(...ids);
-    if (el && !el.dataset.openSheet) {
-      el.addEventListener('click', () => {
-        if (activeSheetId === sheetId) closeAllSheets();
-        else openSheet(sheetId);
-      });
-    }
-  });
-
   byId('sheetBackdrop')?.addEventListener('click', closeAllSheets);
-  document.querySelectorAll('[data-close-sheet], .sheet-close, .btn-close-sheet').forEach((btn) => {
+  document.querySelectorAll('[data-close-sheet]').forEach((btn) => {
     btn.addEventListener('click', closeAllSheets);
   });
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Sheet 1: Mantras & Full Custom Mantra CRUD                                */
+/*  Sheet 1: Sacred Mantras (Search, Deity Filter & Custom Mantra CRUD)       */
 /* -------------------------------------------------------------------------- */
 
+function renderDeityChips(mantras) {
+  const chipsEl = byId('deityChips');
+  if (!chipsEl) return;
+
+  const deities = ['all', ...new Set(mantras.map((m) => m.deity || 'Custom'))];
+  chipsEl.innerHTML = '';
+
+  deities.forEach((deity) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chip${selectedDeityFilter === deity ? ' is-active' : ''}`;
+    btn.textContent = deity === 'all' ? safeT('filter_all', 'All') : deity;
+    btn.addEventListener('click', () => {
+      selectedDeityFilter = deity;
+      renderMantrasSheet();
+    });
+    chipsEl.appendChild(btn);
+  });
+}
+
 function renderMantrasSheet() {
-  const listEl = firstEl('mantraList', 'mantrasList');
+  const listEl = byId('mantraList');
   if (!listEl) return;
 
-  const mantras = getAllMantrasList();
-  const activeId = state?.activeMantraId;
-  const builtInIds = new Set((BUILT_IN_MANTRAS || []).map((m) => m.id));
+  const allMantras = getAllMantrasList();
+  renderDeityChips(allMantras);
 
+  const q = mantraSearchQuery.trim().toLowerCase();
+  const filtered = allMantras.filter((m) => {
+    if (selectedDeityFilter !== 'all' && (m.deity || 'Custom') !== selectedDeityFilter) {
+      return false;
+    }
+    if (!q) return true;
+    const haystack = [
+      m.deity,
+      m.scripts?.devanagari,
+      m.scripts?.iast,
+      m.scripts?.kannada,
+      m.scripts?.tamil,
+      m.scripts?.telugu,
+      getMantraMeaningText(m),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+
+  const activeId = state?.activeMantraId;
+  const builtInIds = new Set(BUILT_IN_MANTRAS.map((m) => m.id));
   listEl.innerHTML = '';
 
-  mantras.forEach((m) => {
+  filtered.forEach((m) => {
     const isActive = m.id === activeId;
     const isCustom = Boolean(m.isCustom || !builtInIds.has(m.id));
 
     const card = document.createElement('div');
-    card.className = `mantra-card${isActive ? ' active selected' : ''}`;
+    card.className = `mantra-card${isActive ? ' is-active' : ''}`;
     card.dataset.mantraId = m.id;
 
-    const mainBtn = document.createElement('button');
-    mainBtn.type = 'button';
-    mainBtn.className = 'mantra-select-btn';
+    const top = document.createElement('div');
+    top.className = 'mantra-card-top';
 
-    const dev = document.createElement('div');
-    dev.className = 'mantra-devanagari';
-    dev.textContent = m.devanagari || m.sanskrit || m.name || m.id;
-    mainBtn.appendChild(dev);
+    const title = document.createElement('div');
+    title.className = 'mantra-card-title';
+    title.textContent = getMantraPrimaryText(m);
+    top.appendChild(title);
 
-    if (m.name && m.name !== dev.textContent) {
+    if (m.deity) {
+      const badge = document.createElement('span');
+      badge.className = 'badge-deity';
+      badge.textContent = m.deity;
+      top.appendChild(badge);
+    }
+
+    card.appendChild(top);
+
+    const subText = getMantraSubText(m);
+    if (subText) {
       const sub = document.createElement('div');
-      sub.className = 'mantra-translit';
-      sub.textContent = m.name;
-      mainBtn.appendChild(sub);
+      sub.className = 'mantra-card-sub';
+      sub.textContent = subText;
+      card.appendChild(sub);
     }
 
-    if (m.meaning) {
+    const meaningText = getMantraMeaningText(m);
+    if (meaningText) {
       const meaning = document.createElement('div');
-      meaning.className = 'mantra-meaning';
-      meaning.textContent = m.meaning;
-      mainBtn.appendChild(meaning);
+      meaning.className = 'mantra-card-meaning';
+      meaning.textContent = meaningText;
+      card.appendChild(meaning);
     }
 
-    mainBtn.addEventListener('click', () => {
+    card.addEventListener('click', () => {
       state.activeMantraId = m.id;
       saveState(state);
-      canvas?.setBeadsPerMala?.(getBeadsPerMala());
       updateHud();
       closeAllSheets();
-      showToast(m.devanagari || m.name);
+      showToast(getMantraPrimaryText(m));
     });
-
-    card.appendChild(mainBtn);
 
     if (isCustom) {
       const actions = document.createElement('div');
-      actions.className = 'mantra-custom-actions';
+      actions.className = 'mantra-card-actions';
 
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
-      editBtn.className = 'btn-icon btn-edit-mantra';
-      editBtn.textContent = safeT('common.edit', 'Edit');
+      editBtn.className = 'btn btn-secondary';
+      editBtn.textContent = safeT('btn_edit', 'Edit');
       editBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         populateMantraForm(m);
@@ -860,20 +860,19 @@ function renderMantrasSheet() {
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
-      delBtn.className = 'btn-icon btn-delete-mantra';
-      delBtn.textContent = safeT('common.delete', 'Delete');
+      delBtn.className = 'btn btn-danger';
+      delBtn.textContent = safeT('btn_delete', 'Delete');
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         openConfirmModal(
-          safeT('mantras.deleteTitle', 'Delete custom mantra?'),
-          safeT('mantras.deleteConfirm', `Remove "${m.name || m.devanagari}" from your library?`),
+          safeT('confirm_delete_mantra_title', 'Delete Custom Mantra?'),
+          `Remove "${getMantraPrimaryText(m)}" from your library?`,
           () => {
             deleteCustomMantra(state, m.id);
-            saveState(state);
             if (editingMantraId === m.id) resetMantraForm();
             renderMantrasSheet();
             updateHud();
-            showToast(safeT('toast.mantraDeleted', 'Mantra removed'));
+            showToast('Custom mantra removed');
           }
         );
       });
@@ -889,123 +888,116 @@ function renderMantrasSheet() {
 
 function populateMantraForm(mantra) {
   editingMantraId = mantra.id;
-  const devInput = firstEl('mantraDevanagariInput', 'customMantraDevanagari', 'mantraDevanagari');
-  const nameInput = firstEl('mantraNameInput', 'customMantraName', 'mantraName');
-  const meaningInput = firstEl('mantraMeaningInput', 'customMantraMeaning', 'mantraMeaning');
-  const beadsInput = firstEl('mantraBeadsInput', 'customMantraBeads', 'mantraBeads');
-  const submitBtn = firstEl('btnSaveMantra', 'btnAddMantraSubmit');
+  const accordion = document.querySelector('.custom-mantra-accordion');
+  if (accordion) accordion.open = true;
 
-  if (devInput) devInput.value = mantra.devanagari || '';
-  if (nameInput) nameInput.value = mantra.name || '';
-  if (meaningInput) meaningInput.value = mantra.meaning || '';
-  if (beadsInput) beadsInput.value = String(mantra.beadsPerMala || 108);
-  if (submitBtn) submitBtn.textContent = safeT('common.update', 'Update Mantra');
+  const idInput = byId('customMantraId');
+  const devInput = byId('customMantraDevanagari');
+  const iastInput = byId('customMantraIast');
+  const deityInput = byId('customMantraDeity');
+  const beadSelect = byId('customMantraBead');
+  const meaningInput = byId('customMantraMeaning');
 
-  nameInput?.focus();
+  if (idInput) idInput.value = mantra.id;
+  if (devInput) devInput.value = mantra.scripts?.devanagari || '';
+  if (iastInput) iastInput.value = mantra.scripts?.iast || '';
+  if (deityInput) deityInput.value = mantra.deity || '';
+  if (beadSelect) beadSelect.value = mantra.recommendedBead || 'rudraksha';
+  if (meaningInput) meaningInput.value = getMantraMeaningText(mantra);
+
+  devInput?.focus();
 }
 
 function resetMantraForm() {
   editingMantraId = null;
-  const form = firstEl('customMantraForm', 'mantraForm');
-  form?.reset?.();
-  const submitBtn = firstEl('btnSaveMantra', 'btnAddMantraSubmit');
-  if (submitBtn) submitBtn.textContent = safeT('mantras.add', 'Add Mantra');
+  const idInput = byId('customMantraId');
+  if (idInput) idInput.value = '';
+  byId('customMantraForm')?.reset();
 }
 
 function bindMantraForm() {
-  const form = firstEl('customMantraForm', 'mantraForm');
+  byId('mantraSearch')?.addEventListener('input', (e) => {
+    mantraSearchQuery = e.target.value || '';
+    renderMantrasSheet();
+  });
+
+  const form = byId('customMantraForm');
   if (!form) return;
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const devInput = firstEl('mantraDevanagariInput', 'customMantraDevanagari', 'mantraDevanagari');
-    const nameInput = firstEl('mantraNameInput', 'customMantraName', 'mantraName');
-    const meaningInput = firstEl('mantraMeaningInput', 'customMantraMeaning', 'mantraMeaning');
-    const beadsInput = firstEl('mantraBeadsInput', 'customMantraBeads', 'mantraBeads');
+    const devanagari = (byId('customMantraDevanagari')?.value || '').trim();
+    const iast = (byId('customMantraIast')?.value || '').trim();
+    const deity = (byId('customMantraDeity')?.value || '').trim() || 'Custom';
+    const recommendedBead = byId('customMantraBead')?.value || 'rudraksha';
+    const meaning = (byId('customMantraMeaning')?.value || '').trim();
 
-    const name = (nameInput?.value || '').trim();
-    const devanagari = (devInput?.value || '').trim() || name;
-    const meaning = (meaningInput?.value || '').trim();
-    const beadsPerMala = Math.max(1, Math.min(1008, Number(beadsInput?.value) || 108));
-
-    if (!name && !devanagari) {
-      showToast(safeT('mantras.nameRequired', 'Please enter a mantra name'));
+    if (!devanagari && !iast) {
+      showToast('Please enter mantra text');
       return;
     }
 
-    const payload = {
-      name: name || devanagari,
-      devanagari,
-      meaning,
-      beadsPerMala,
-    };
+    const payload = { devanagari: devanagari || iast, iast: iast || devanagari, deity, recommendedBead, meaning };
 
     if (editingMantraId) {
       updateCustomMantra(state, editingMantraId, payload);
-      showToast(safeT('toast.mantraUpdated', 'Mantra updated'));
+      showToast('Custom mantra updated');
     } else {
-      const created = addCustomMantra(state, payload);
-      if (created?.id) state.activeMantraId = created.id;
-      showToast(safeT('toast.mantraAdded', 'Custom mantra added'));
+      const res = addCustomMantra(state, payload);
+      if (res?.mantra?.id) {
+        state.activeMantraId = res.mantra.id;
+        saveState(state);
+      }
+      showToast('Custom mantra added');
     }
 
-    saveState(state);
     resetMantraForm();
     renderMantrasSheet();
     updateHud();
   });
 
-  firstEl('btnCancelMantraEdit')?.addEventListener('click', resetMantraForm);
+  byId('btnCancelCustomMantra')?.addEventListener('click', resetMantraForm);
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Sheet 2: Bead & Theme Studio (Live Preview Click + Canvas Redraw)         */
+/*  Sheet 2: Bead & Theme Studio                                              */
 /* -------------------------------------------------------------------------- */
-
-function getBeadMaterialsList() {
-  if (Array.isArray(BEAD_MATERIALS)) return BEAD_MATERIALS;
-  if (BEAD_MATERIALS && typeof BEAD_MATERIALS === 'object') {
-    return Object.entries(BEAD_MATERIALS).map(([id, val]) => ({ id, ...val }));
-  }
-  return [];
-}
-
-function getThemesList() {
-  if (Array.isArray(THEMES)) return THEMES;
-  if (THEMES && typeof THEMES === 'object') {
-    return Object.entries(THEMES).map(([id, val]) => ({ id, ...val }));
-  }
-  return [];
-}
 
 function renderStudioSheet() {
-  const matGrid = firstEl('beadMaterialGrid', 'studioMaterials');
+  const matGrid = byId('beadMaterialGrid');
   const currentMat = getSetting('beadMaterial', 'rudraksha');
 
   if (matGrid) {
     matGrid.innerHTML = '';
-    getBeadMaterialsList().forEach((mat) => {
+    Object.values(BEAD_MATERIALS).forEach((mat) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `studio-chip material-chip${mat.id === currentMat ? ' active selected' : ''}`;
+      btn.className = `studio-card${mat.id === currentMat ? ' is-active' : ''}`;
       btn.dataset.materialId = mat.id;
 
       const swatch = document.createElement('span');
-      swatch.className = 'material-swatch';
-      swatch.style.background = mat.color || mat.baseColor || '#8B5A2B';
+      swatch.className = 'bead-swatch';
+      swatch.style.background = `radial-gradient(circle at 35% 30%, ${mat.highlightColor}, ${mat.baseColor} 60%, ${mat.shadowColor})`;
 
-      const label = document.createElement('span');
-      label.textContent = mat.name || mat.label || mat.id;
+      const name = document.createElement('span');
+      name.className = 'studio-card-name';
+      name.textContent = mat.name;
+
+      const sub = document.createElement('span');
+      sub.className = 'studio-card-sub';
+      sub.textContent = mat.sanskrit || '';
 
       btn.appendChild(swatch);
-      btn.appendChild(label);
+      btn.appendChild(name);
+      btn.appendChild(sub);
 
       btn.addEventListener('click', () => {
         updateSetting('beadMaterial', mat.id);
-        canvas?.setMaterial?.(mat.id);
-        audio?.resume?.();
-        if (getSetting('soundEnabled', true)) {
-          audio?.playBeadClick?.(mat.id);
+        canvas?.setMaterial(mat.id);
+        audio?.unlock();
+        syncAudioConfig();
+        if (getSetting('soundMode', 'bead') !== 'mute') {
+          audio?.playBead(mat.id);
         }
         if (getSetting('hapticsEnabled', true)) haptic('bead');
         renderStudioSheet();
@@ -1015,26 +1007,37 @@ function renderStudioSheet() {
     });
   }
 
-  const themeGrid = firstEl('themeGrid', 'studioThemes');
-  const currentTheme = getSetting('theme', 'saffron-sandalwood');
+  const themeGrid = byId('themeGrid');
+  const currentTheme = getSetting('theme', 'dhyana');
 
   if (themeGrid) {
     themeGrid.innerHTML = '';
-    getThemesList().forEach((th) => {
+    Object.values(THEMES).forEach((th) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `studio-chip theme-chip${th.id === currentTheme ? ' active selected' : ''}`;
+      btn.className = `studio-card${th.id === currentTheme ? ' is-active' : ''}`;
       btn.dataset.themeId = th.id;
 
-      const swatch = document.createElement('span');
-      swatch.className = 'theme-swatch';
-      swatch.style.background = th.accent || th.bg || '#D97706';
+      const swatches = document.createElement('span');
+      swatches.className = 'theme-swatches';
+      (th.swatchColors || [th.bg, th.accent]).forEach((hex) => {
+        const dot = document.createElement('span');
+        dot.className = 'theme-dot';
+        dot.style.background = hex;
+        swatches.appendChild(dot);
+      });
 
-      const label = document.createElement('span');
-      label.textContent = th.name || th.label || th.id;
+      const name = document.createElement('span');
+      name.className = 'studio-card-name';
+      name.textContent = th.name;
 
-      btn.appendChild(swatch);
-      btn.appendChild(label);
+      const sub = document.createElement('span');
+      sub.className = 'studio-card-sub';
+      sub.textContent = th.subtitle || '';
+
+      btn.appendChild(swatches);
+      btn.appendChild(name);
+      btn.appendChild(sub);
 
       btn.addEventListener('click', () => {
         updateSetting('theme', th.id);
@@ -1047,58 +1050,100 @@ function renderStudioSheet() {
     });
   }
 
-  const soundModeSelect = firstEl('soundModeSelect', 'settingSoundMode');
-  if (soundModeSelect) soundModeSelect.value = getSetting('soundMode', 'bead');
+  const layout = getSetting('strandLayout', 'arc');
+  document.querySelectorAll('[data-layout]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.layout === layout);
+  });
 
-  const quarterToggle = firstEl('quarterChimeToggle', 'settingQuarterChime');
-  if (quarterToggle) quarterToggle.checked = Boolean(getSetting('quarterChimeEnabled', true));
+  const malaLen = String(getBeadsPerMala());
+  document.querySelectorAll('[data-mala-length]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.malaLength === malaLen);
+  });
 
-  const bellToggle = firstEl('malaBellToggle', 'settingMalaBell');
-  if (bellToggle) bellToggle.checked = Boolean(getSetting('malaBellEnabled', true));
+  const soundMode = getSetting('soundMode', 'bead');
+  document.querySelectorAll('[data-sound-mode]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.soundMode === soundMode);
+  });
 
-  const dronePitchSelect = firstEl('dronePitchSelect', 'settingDronePitch');
-  if (dronePitchSelect) dronePitchSelect.value = getSetting('dronePitch', 'C#');
+  const volSlider = byId('volumeSlider');
+  if (volSlider) volSlider.value = String(getSetting('volume', 0.75));
+
+  const droneToggle = byId('studioDroneToggle');
+  if (droneToggle) droneToggle.checked = Boolean(getSetting('droneEnabled', false));
+
+  const shrutiSelect = byId('shrutiSelect');
+  if (shrutiSelect) shrutiSelect.value = getSetting('shruti', 'C3');
+
+  const hapticsToggle = byId('hapticsToggle');
+  if (hapticsToggle) hapticsToggle.checked = Boolean(getSetting('hapticsEnabled', true));
 }
 
 function bindStudioControls() {
-  firstEl('soundModeSelect', 'settingSoundMode')?.addEventListener('change', (e) => {
-    const mode = e.target.value;
-    updateSetting('soundMode', mode);
-    updateSetting('soundEnabled', mode !== 'silent');
-    audio?.resume?.();
-    if (mode === 'om') {
-      if (typeof audio?.playOmChant === 'function') audio.playOmChant();
-      else audio?.playOm?.();
-    } else if (mode === 'bead') {
-      audio?.playBeadClick?.(getSetting('beadMaterial', 'rudraksha'));
-    }
+  document.querySelectorAll('[data-layout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.layout === 'vertical' ? 'vertical' : 'arc';
+      updateSetting('strandLayout', next);
+      canvas?.setLayout(next);
+      renderStudioSheet();
+    });
   });
 
-  firstEl('quarterChimeToggle', 'settingQuarterChime')?.addEventListener('change', (e) => {
-    updateSetting('quarterChimeEnabled', Boolean(e.target.checked));
-    if (e.target.checked) {
-      audio?.resume?.();
-      audio?.playQuarterChime?.();
-    }
+  document.querySelectorAll('[data-mala-length]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const len = Number(btn.dataset.malaLength) || 108;
+      updateSetting('malaLength', len);
+      if (state.currentBead >= len) {
+        state.currentBead = state.currentBead % len;
+        saveState(state);
+      }
+      canvas?.setBeadsPerMala(len);
+      canvas?.setProgress(state.currentBead, len);
+      renderStudioSheet();
+      updateHud();
+    });
   });
 
-  firstEl('malaBellToggle', 'settingMalaBell')?.addEventListener('change', (e) => {
-    updateSetting('malaBellEnabled', Boolean(e.target.checked));
+  document.querySelectorAll('[data-sound-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.soundMode || 'bead';
+      updateSetting('soundMode', mode);
+      audio?.unlock();
+      syncAudioConfig();
+      if (mode === 'om') audio?.playOmChant();
+      else if (mode === 'bell') audio?.playQuarterChime();
+      else if (mode === 'bead') audio?.playBead(getSetting('beadMaterial', 'rudraksha'));
+      renderStudioSheet();
+    });
   });
 
-  firstEl('dronePitchSelect', 'settingDronePitch')?.addEventListener('change', (e) => {
-    const pitch = e.target.value;
-    updateSetting('dronePitch', pitch);
+  byId('volumeSlider')?.addEventListener('input', (e) => {
+    const vol = Math.min(1, Math.max(0, Number(e.target.value) || 0));
+    updateSetting('volume', vol);
+    syncAudioConfig();
+  });
+
+  byId('studioDroneToggle')?.addEventListener('change', (e) => {
+    setDroneState(Boolean(e.target.checked), true);
+  });
+
+  byId('shrutiSelect')?.addEventListener('change', (e) => {
+    const shruti = e.target.value || 'C3';
+    updateSetting('shruti', shruti);
+    syncAudioConfig();
     if (getSetting('droneEnabled', false)) {
-      audio?.resume?.();
-      if (typeof audio?.startDrone === 'function') audio.startDrone(pitch);
-      else audio?.setDrone?.(true, pitch);
+      audio?.unlock();
+      audio?.setDrone(true, shruti);
     }
+  });
+
+  byId('hapticsToggle')?.addEventListener('change', (e) => {
+    updateSetting('hapticsEnabled', Boolean(e.target.checked));
+    if (e.target.checked) haptic('bead');
   });
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Sheet 3: Analytics, Sankalpa Stepper, Manual Log, Export / Import         */
+/*  Sheet 3: Sadhana Analytics, Sankalpa, Manual Log & Offline Backup         */
 /* -------------------------------------------------------------------------- */
 
 function renderPurashcharana(containerEl, list, mantras) {
@@ -1110,9 +1155,9 @@ function renderPurashcharana(containerEl, list, mantras) {
 
   if (items.length === 0) {
     const empty = document.createElement('p');
-    empty.textContent = safeT('analytics.noPurashcharana', 'Begin chanting to track your 1,00,000 Purashcharana journey.');
+    empty.textContent = 'Begin chanting to track your 1,00,000 Purashcharana journey.';
     empty.style.opacity = '0.7';
-    empty.style.fontSize = '0.88rem';
+    empty.style.fontSize = '0.84rem';
     containerEl.appendChild(empty);
     return;
   }
@@ -1126,11 +1171,11 @@ function renderPurashcharana(containerEl, list, mantras) {
     const top = document.createElement('div');
     top.style.display = 'flex';
     top.style.justifyContent = 'space-between';
-    top.style.fontSize = '0.86rem';
+    top.style.fontSize = '0.84rem';
     top.style.marginBottom = '4px';
 
     const name = document.createElement('strong');
-    name.textContent = meta?.devanagari || meta?.name || p.mantraId;
+    name.textContent = meta ? getMantraPrimaryText(meta) : p.mantraId;
 
     const stat = document.createElement('span');
     stat.style.fontVariantNumeric = 'tabular-nums';
@@ -1148,19 +1193,19 @@ function renderPurashcharana(containerEl, list, mantras) {
     const fill = document.createElement('div');
     fill.style.height = '100%';
     fill.style.width = `${Math.max(p.completedJaps > 0 ? 2 : 0, Math.min(100, p.pct))}%`;
-    fill.style.background = 'linear-gradient(90deg, var(--accent, #D97706), #F59E0B)';
+    fill.style.background = 'linear-gradient(90deg, var(--accent, #E39B3E), #F59E0B)';
     track.appendChild(fill);
 
     const eta = document.createElement('div');
-    eta.style.fontSize = '0.76rem';
+    eta.style.fontSize = '0.74rem';
     eta.style.opacity = '0.72';
     eta.style.marginTop = '3px';
     if (p.completed) {
-      eta.textContent = safeT('analytics.purashcharanaDone', 'Purashcharana complete!');
+      eta.textContent = 'Purashcharana complete!';
     } else if (p.etaDateIso) {
-      eta.textContent = `${safeT('analytics.eta', 'Est. completion')}: ${p.etaDateIso} (${safeFmt(p.dailyPace30d)}/day)`;
+      eta.textContent = `Est. completion: ${p.etaDateIso} (${safeFmt(p.dailyPace30d)}/day)`;
     } else {
-      eta.textContent = safeT('analytics.etaPending', 'Chant regularly to calculate ETA');
+      eta.textContent = 'Chant regularly to calculate ETA';
     }
 
     row.appendChild(top);
@@ -1172,123 +1217,76 @@ function renderPurashcharana(containerEl, list, mantras) {
 
 function renderAnalyticsSheet() {
   const mantras = getAllMantrasList();
-  const summary = computeSummary(state, analyticsPeriodDays, analyticsFilterMantraId, new Date());
+  const summary = computeSummary(state, analyticsPeriodDays, 'all', new Date());
 
   document.querySelectorAll('[data-period]').forEach((btn) => {
     const days = Number(btn.dataset.period);
-    btn.classList.toggle('active', days === analyticsPeriodDays);
-    btn.setAttribute('aria-pressed', String(days === analyticsPeriodDays));
+    btn.classList.toggle('is-active', days === analyticsPeriodDays);
   });
 
-  const filterSelect = firstEl('analyticsMantraFilter', 'filterMantraSelect');
-  if (filterSelect) {
-    const prev = analyticsFilterMantraId;
-    filterSelect.innerHTML = '';
-    const allOpt = document.createElement('option');
-    allOpt.value = 'all';
-    allOpt.textContent = safeT('analytics.allMantras', 'All Mantras');
-    filterSelect.appendChild(allOpt);
-    mantras.forEach((m) => {
-      const opt = document.createElement('option');
-      opt.value = m.id;
-      opt.textContent = m.devanagari || m.name || m.id;
-      filterSelect.appendChild(opt);
-    });
-    filterSelect.value = prev;
-  }
-
   const manualDate = byId('manualLogDate');
-  if (manualDate && !manualDate.value) {
-    manualDate.value = getTodayIso();
-  }
-  const manualMantra = firstEl('manualLogMantra', 'manualMantraSelect');
+  if (manualDate && !manualDate.value) manualDate.value = getTodayIso();
+
+  const manualMantra = byId('manualLogMantra');
   if (manualMantra) {
     const selected = manualMantra.value || state.activeMantraId;
     manualMantra.innerHTML = '';
     mantras.forEach((m) => {
       const opt = document.createElement('option');
       opt.value = m.id;
-      opt.textContent = m.devanagari || m.name || m.id;
+      opt.textContent = getMantraPrimaryText(m);
       manualMantra.appendChild(opt);
     });
     if (selected) manualMantra.value = selected;
   }
 
-  setText(['statTodayJaps', 'analyticsTodayJaps'], safeFmt(summary.todayJaps));
-  setText(['statTodayMalas', 'analyticsTodayMalas'], safeFmt(summary.todayMalas));
-  setText(['statCurrentStreak', 'analyticsCurrentStreak'], `${safeFmt(summary.currentStreak)}d`);
-  setText(['statLongestStreak', 'analyticsLongestStreak'], `${safeFmt(summary.longestStreak)}d`);
-  setText(['statLifetimeJaps', 'analyticsLifetimeJaps'], safeFmt(summary.lifetimeJaps));
-  setText(['statLifetimeMalas', 'analyticsLifetimeMalas'], safeFmt(summary.lifetimeMalas));
-  setText(['statDailyAvg', 'analyticsDailyAvg'], safeFmt(summary.dailyAvg));
-  setText(
-    ['statPeakDay', 'analyticsPeakDay'],
-    summary.peakDay ? `${safeFmt(summary.peakDay.japs)} (${summary.peakDay.label})` : '—'
-  );
-  setText(['sankalpaTargetValue', 'sankalpaTargetDisplay'], safeFmt(summary.dailySankalpa));
+  const sankalpaEl = byId('sankalpaValue');
+  if (sankalpaEl) sankalpaEl.textContent = safeFmt(summary.dailySankalpa);
 
-  const themeMeta = getThemeMeta(getSetting('theme', 'saffron-sandalwood'));
-  const accentColor = themeMeta?.accent || '#D97706';
+  const kpiToday = byId('kpiTodayMalas');
+  if (kpiToday) kpiToday.textContent = safeFmt(summary.todayMalas);
 
-  renderSankalpaRing(
-    firstEl('sankalpaRingSvg', 'analyticsSankalpaRing'),
-    summary.todayMalas,
-    summary.dailySankalpa,
-    accentColor
-  );
+  const kpiStreak = byId('kpiStreak');
+  if (kpiStreak) kpiStreak.textContent = safeFmt(summary.currentStreak);
 
-  renderDailyBarChart(
-    firstEl('dailyBarChart', 'analyticsBarChart'),
-    summary.seriesDays,
-    summary.targetJaps,
-    { accent: accentColor }
-  );
+  const kpiLifeMalas = byId('kpiLifetimeMalas');
+  if (kpiLifeMalas) kpiLifeMalas.textContent = safeFmt(summary.lifetimeMalas);
 
-  renderHeatmap(
-    firstEl('heatmapGrid', 'analyticsHeatmap'),
-    summary.heatmapDays,
-    (day) => {
-      setText(
-        ['heatmapSelectedInfo', 'heatmapTooltip'],
-        `${day.label}: ${safeFmt(day.japs)} ${safeT('common.japs', 'japs')} (${safeFmt(day.malas)} ${safeT('common.malas', 'malas')})`
-      );
-    }
-  );
+  const kpiLifeJaps = byId('kpiLifetimeJaps');
+  if (kpiLifeJaps) kpiLifeJaps.textContent = safeFmt(summary.lifetimeJaps);
 
-  renderMantraBreakdown(
-    firstEl('mantraBreakdownList', 'analyticsMantraBreakdown'),
-    summary.mantraBreakdown,
-    mantras
-  );
+  const themeMeta = getThemeMeta(getSetting('theme', 'dhyana'));
+  const accentColor = themeMeta.accent || '#E39B3E';
 
-  renderMuhurtaChart(
-    firstEl('muhurtaChart', 'analyticsMuhurtaChart'),
-    summary.muhurtaBreakdown
-  );
-
-  renderPurashcharana(
-    firstEl('purashcharanaList', 'analyticsPurashcharana'),
-    summary.purashcharana,
-    mantras
-  );
+  renderSankalpaRing(byId('sankalpaRingSvg'), summary.todayMalas, summary.dailySankalpa, accentColor);
+  renderDailyBarChart(byId('dailyBarCanvas'), summary.seriesDays, summary.targetJaps, { accent: accentColor });
+  renderHeatmap(byId('heatmapGrid'), summary.heatmapDays, (day) => {
+    showToast(`${day.label}: ${safeFmt(day.japs)} japs (${safeFmt(day.malas)} malas)`);
+  });
+  renderMantraBreakdown(byId('mantraBreakdown'), summary.mantraBreakdown, mantras);
+  renderMuhurtaChart(byId('muhurtaBreakdown'), summary.muhurtaBreakdown);
+  renderPurashcharana(byId('purashcharanaList'), summary.purashcharana, mantras);
 }
 
 function handleImportedJson(jsonString) {
   if (!jsonString || typeof jsonString !== 'string') return;
   try {
-    const imported = importStateJson(jsonString);
-    state = imported || loadState();
-    saveState(state);
-    applyTheme(getSetting('theme', 'saffron-sandalwood'));
-    applyLanguage(getSetting('language', 'en'));
-    setVolumeCountMode(getSetting('volumeKeyMode', 'off'));
-    canvas?.setMaterial?.(getSetting('beadMaterial', 'rudraksha'));
-    updateHud();
-    if (activeSheetId === 'sheetAnalytics') renderAnalyticsSheet();
-    showToast(safeT('toast.importSuccess', 'Sadhana backup restored'));
+    state = importStateJson(jsonString);
   } catch {
-    showToast(safeT('toast.importError', 'Invalid backup file'));
+    showToast('Invalid backup file');
+    return;
   }
+  applyTheme(getSetting('theme', 'dhyana'));
+  applyLanguage(getSetting('language', 'en'));
+  setVolumeCountMode(getSetting('volumeKeyMode', 'both_plus'));
+  canvas?.setMaterial(getSetting('beadMaterial', 'rudraksha'));
+  canvas?.setLayout(getSetting('strandLayout', 'arc'));
+  canvas?.setBeadsPerMala(getBeadsPerMala());
+  canvas?.setProgress(state.currentBead, getBeadsPerMala());
+  syncAudioConfig();
+  updateHud();
+  if (activeSheetId === 'sheetAnalytics') renderAnalyticsSheet();
+  showToast('Sadhana backup restored');
 }
 
 function bindAnalyticsControls() {
@@ -1302,85 +1300,56 @@ function bindAnalyticsControls() {
     });
   });
 
-  firstEl('analyticsMantraFilter', 'filterMantraSelect')?.addEventListener('change', (e) => {
-    analyticsFilterMantraId = e.target.value || 'all';
-    renderAnalyticsSheet();
-  });
-
   const adjustSankalpa = (delta) => {
-    const curr = Number(getSetting('dailySankalpa', 1)) || 1;
+    const curr = Number(getSetting('dailySankalpaMalas', 1)) || 1;
     const next = Math.max(1, Math.min(108, curr + delta));
-    updateSetting('dailySankalpa', next);
+    updateSetting('dailySankalpaMalas', next);
     renderAnalyticsSheet();
     updateHud();
   };
-  firstEl('btnSankalpaDec', 'sankalpaDec')?.addEventListener('click', () => adjustSankalpa(-1));
-  firstEl('btnSankalpaInc', 'sankalpaInc')?.addEventListener('click', () => adjustSankalpa(1));
+  byId('sankalpaMinus')?.addEventListener('click', () => adjustSankalpa(-1));
+  byId('sankalpaPlus')?.addEventListener('click', () => adjustSankalpa(1));
 
-  const manualForm = firstEl('manualLogForm', 'formManualLog');
+  const manualForm = byId('manualLogForm');
   if (manualForm) {
     const dateInput = byId('manualLogDate');
     if (dateInput && !dateInput.value) dateInput.value = getTodayIso();
 
     manualForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      const dateIso = byId('manualLogDate')?.value || getTodayIso();
-      const mantraId = firstEl('manualLogMantra', 'manualMantraSelect')?.value || state.activeMantraId;
-      const malasVal = Number(firstEl('manualLogMalas', 'manualMalasInput')?.value || 0);
-      const japsVal = Number(firstEl('manualLogJaps', 'manualJapsInput')?.value || 0);
-      const muhurta = firstEl('manualLogMuhurta', 'manualMuhurtaSelect')?.value || getCurrentMuhurta();
-      const beadsPerMala = getBeadsPerMala();
+      const date = byId('manualLogDate')?.value || getTodayIso();
+      const mantraId = byId('manualLogMantra')?.value || state.activeMantraId;
+      const malas = Math.max(0, Number(byId('manualLogMalas')?.value || 0));
+      const extraBeads = Math.max(0, Number(byId('manualLogExtra')?.value || 0));
+      const muhurta = byId('manualLogMuhurta')?.value || getCurrentMuhurta();
 
-      const totalJaps = japsVal > 0 ? Math.round(japsVal) : Math.round(malasVal * beadsPerMala);
-      if (totalJaps <= 0) {
-        showToast(safeT('analytics.enterAmount', 'Enter at least 1 mala or jap'));
+      if (malas <= 0 && extraBeads <= 0) {
+        showToast('Enter at least 1 mala or bead');
         return;
       }
 
-      const res = logManualEntry(state, {
-        dateIso,
-        mantraId,
-        japs: totalJaps,
-        malas: malasVal > 0 ? Math.round(malasVal) : Math.floor(totalJaps / beadsPerMala),
-        muhurta,
-      });
-      if (res && typeof res === 'object' && res.state) state = res.state;
-      saveState(state);
-
+      const res = logManualEntry(state, { date, mantraId, malas, extraBeads, muhurta });
+      if (res?.state) state = res.state;
       renderAnalyticsSheet();
       updateHud();
-      showToast(safeT('toast.manualLogged', 'Physical mala logged'));
+      showToast('Physical mala logged');
     });
   }
 
-  firstEl('btnExportJson', 'exportJsonBtn')?.addEventListener('click', () => {
+  byId('btnExportJson')?.addEventListener('click', () => {
     const payload = exportStateJson(state);
-    exportFile(`bhakti-mala-backup-${getTodayIso()}.json`, payload, 'application/json');
-    showToast(safeT('toast.exportedJson', 'Backup exported'));
+    exportFile(`bhakti-mala-backup-${getTodayIso()}.json`, 'application/json', payload);
+    if (!isNativeAndroid()) showToast('Backup exported');
   });
 
-  firstEl('btnExportCsv', 'exportCsvBtn')?.addEventListener('click', () => {
+  byId('btnExportCsv')?.addEventListener('click', () => {
     const csv = generateCsvReport(state, getAllMantrasList());
-    exportFile(`bhakti-mala-sadhana-${getTodayIso()}.csv`, csv, 'text/csv');
-    showToast(safeT('toast.exportedCsv', 'CSV report exported'));
+    exportFile(`bhakti-mala-sadhana-${getTodayIso()}.csv`, 'text/csv', csv);
+    if (!isNativeAndroid()) showToast('CSV report exported');
   });
 
-  const fileInput = firstEl('importFileInput', 'jsonImportInput');
-  firstEl('btnImportJson', 'importJsonBtn')?.addEventListener('click', () => {
-    if (isNativeAndroid()) {
-      requestImportJson();
-    } else if (fileInput) {
-      fileInput.value = '';
-      fileInput.click();
-    }
-  });
-
-  fileInput?.addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => handleImportedJson(String(reader.result || ''));
-    reader.readAsText(file);
+  byId('btnImportJson')?.addEventListener('click', () => {
+    requestImportJson();
   });
 }
 
@@ -1389,97 +1358,100 @@ function bindAnalyticsControls() {
 /* -------------------------------------------------------------------------- */
 
 function renderSettingsSheet() {
-  const langSelect = firstEl('languageSelect', 'settingLanguage');
-  if (langSelect && langSelect.options.length === 0 && Array.isArray(SUPPORTED_LANGUAGES)) {
-    SUPPORTED_LANGUAGES.forEach((lang) => {
-      const opt = document.createElement('option');
-      opt.value = typeof lang === 'string' ? lang : lang.code || lang.id;
-      opt.textContent = typeof lang === 'string' ? lang : lang.nativeName || lang.name || lang.code;
-      langSelect.appendChild(opt);
-    });
+  const langSelect = byId('langSelect');
+  if (langSelect) {
+    if (langSelect.options.length === 0) {
+      SUPPORTED_LANGUAGES.forEach((lang) => {
+        const opt = document.createElement('option');
+        opt.value = lang.code;
+        opt.textContent = lang.nativeName || lang.name || lang.code;
+        langSelect.appendChild(opt);
+      });
+    }
+    langSelect.value = getSetting('language', 'en');
   }
-  if (langSelect) langSelect.value = getSetting('language', 'en');
 
-  const volSelect = firstEl('volumeKeyModeSelect', 'settingVolumeKeyMode');
-  if (volSelect) volSelect.value = getSetting('volumeKeyMode', 'off');
+  const scriptSelect = byId('scriptSelect');
+  if (scriptSelect) scriptSelect.value = getSetting('script', 'devanagari');
 
-  const debounceInput = firstEl('debounceInput', 'settingDebounceMs');
-  if (debounceInput) debounceInput.value = String(getSetting('minTapDebounceMs', 120));
-  setText(['debounceValue', 'settingDebounceValue'], `${getSetting('minTapDebounceMs', 120)} ms`);
+  const volSelect = byId('volumeKeyModeSelect');
+  if (volSelect) volSelect.value = getSetting('volumeKeyMode', 'both_plus');
 
-  const bpmInput = firstEl('autoChantBpmInput', 'settingAutoChantBpm');
-  if (bpmInput) bpmInput.value = String(getSetting('autoChantBpm', 30));
-  setText(['autoChantBpmValue', 'settingAutoChantBpmValue'], `${getSetting('autoChantBpm', 30)} BPM`);
-
-  const hapticsToggle = firstEl('hapticsToggle', 'settingHaptics');
-  if (hapticsToggle) hapticsToggle.checked = Boolean(getSetting('hapticsEnabled', true));
-
-  const keepScreenToggle = firstEl('keepScreenToggle', 'settingKeepScreenOn');
+  const keepScreenToggle = byId('keepScreenOnToggle');
   if (keepScreenToggle) keepScreenToggle.checked = Boolean(getSetting('keepScreenOn', true));
 
-  const graceToggle = firstEl('graceDayToggle', 'settingGraceDay');
+  const debounceSlider = byId('debounceSlider');
+  if (debounceSlider) debounceSlider.value = String(getSetting('minTapDebounceMs', 120));
+
+  const bpmSlider = byId('autoChantBpmSlider');
+  if (bpmSlider) bpmSlider.value = String(getSetting('autoChantBpm', 40));
+
+  const graceToggle = byId('graceDayToggle');
   if (graceToggle) graceToggle.checked = Boolean(getSetting('graceDayEnabled', true));
 }
 
 function bindSettingsControls() {
-  firstEl('languageSelect', 'settingLanguage')?.addEventListener('change', (e) => {
-    const lang = e.target.value;
+  byId('langSelect')?.addEventListener('change', (e) => {
+    const lang = e.target.value || 'en';
     updateSetting('language', lang);
     applyLanguage(lang);
     updateHud();
     if (activeSheetId === 'sheetAnalytics') renderAnalyticsSheet();
   });
 
-  firstEl('volumeKeyModeSelect', 'settingVolumeKeyMode')?.addEventListener('change', (e) => {
-    const mode = e.target.value;
+  byId('scriptSelect')?.addEventListener('change', (e) => {
+    updateSetting('script', e.target.value || 'devanagari');
+    updateHud();
+    if (activeSheetId === 'sheetMantras') renderMantrasSheet();
+  });
+
+  byId('volumeKeyModeSelect')?.addEventListener('change', (e) => {
+    const mode = e.target.value || 'both_plus';
     updateSetting('volumeKeyMode', mode);
     setVolumeCountMode(mode);
   });
 
-  firstEl('debounceInput', 'settingDebounceMs')?.addEventListener('input', (e) => {
-    const ms = Math.max(0, Math.min(800, Number(e.target.value) || 0));
-    updateSetting('minTapDebounceMs', ms);
-    setText(['debounceValue', 'settingDebounceValue'], `${ms} ms`);
-  });
-
-  firstEl('autoChantBpmInput', 'settingAutoChantBpm')?.addEventListener('input', (e) => {
-    const bpm = Math.max(6, Math.min(120, Number(e.target.value) || 30));
-    updateSetting('autoChantBpm', bpm);
-    setText(['autoChantBpmValue', 'settingAutoChantBpmValue'], `${bpm} BPM`);
-  });
-
-  firstEl('hapticsToggle', 'settingHaptics')?.addEventListener('change', (e) => {
-    updateSetting('hapticsEnabled', Boolean(e.target.checked));
-    if (e.target.checked) haptic('bead');
-  });
-
-  firstEl('keepScreenToggle', 'settingKeepScreenOn')?.addEventListener('change', (e) => {
+  byId('keepScreenOnToggle')?.addEventListener('change', (e) => {
     const enabled = Boolean(e.target.checked);
     updateSetting('keepScreenOn', enabled);
     if (!enabled) releaseKeepScreenOn();
     else touchActivity();
   });
 
-  firstEl('graceDayToggle', 'settingGraceDay')?.addEventListener('change', (e) => {
+  byId('debounceSlider')?.addEventListener('input', (e) => {
+    const ms = Math.max(0, Math.min(500, Number(e.target.value) || 0));
+    updateSetting('minTapDebounceMs', ms);
+  });
+
+  byId('autoChantBpmSlider')?.addEventListener('input', (e) => {
+    const bpm = Math.max(15, Math.min(120, Number(e.target.value) || 40));
+    updateSetting('autoChantBpm', bpm);
+  });
+
+  byId('graceDayToggle')?.addEventListener('change', (e) => {
     updateSetting('graceDayEnabled', Boolean(e.target.checked));
     if (activeSheetId === 'sheetAnalytics') renderAnalyticsSheet();
   });
 
-  firstEl('btnResetAllData', 'resetAllDataBtn')?.addEventListener('click', () => {
+  byId('btnResetAllData')?.addEventListener('click', () => {
     openConfirmModal(
-      safeT('settings.resetAllTitle', 'Reset all sadhana data?'),
-      safeT('settings.resetAllConfirm', 'This permanently clears your history, streaks, and custom mantras.'),
+      safeT('confirm_reset_title', 'Reset All Sadhana Data?'),
+      safeT('confirm_reset_message', 'This permanently clears your local mala history, custom mantras, and preferences.'),
       () => {
         stopAutoChant(true);
-        const fresh = resetAllData();
-        state = fresh || loadState();
-        applyTheme(getSetting('theme', 'saffron-sandalwood'));
+        setDroneState(false, false);
+        state = resetAllData();
+        applyTheme(getSetting('theme', 'dhyana'));
         applyLanguage(getSetting('language', 'en'));
-        setVolumeCountMode(getSetting('volumeKeyMode', 'off'));
-        canvas?.setMaterial?.(getSetting('beadMaterial', 'rudraksha'));
+        setVolumeCountMode(getSetting('volumeKeyMode', 'both_plus'));
+        canvas?.setMaterial(getSetting('beadMaterial', 'rudraksha'));
+        canvas?.setLayout(getSetting('strandLayout', 'arc'));
+        canvas?.setBeadsPerMala(getBeadsPerMala());
+        canvas?.setProgress(0, getBeadsPerMala());
+        syncAudioConfig();
         updateHud();
         closeAllSheets();
-        showToast(safeT('toast.dataReset', 'All data reset'));
+        showToast('All data reset');
       }
     );
   });
@@ -1497,35 +1469,43 @@ function bindQuickControls() {
 
   byId('btnResetBead')?.addEventListener('click', () => {
     openConfirmModal(
-      safeT('controls.resetBeadTitle', 'Reset current mala?'),
-      safeT('controls.resetBeadConfirm', 'Reset bead count back to 0 without erasing completed malas?'),
+      'Reset current mala?',
+      'Reset bead count back to 0 without erasing completed malas?',
       () => {
-        const res = resetCurrentMala(state);
-        if (res && typeof res === 'object' && res.state) state = res.state;
-        saveState(state);
-        canvas?.setBead?.(0);
+        state = resetCurrentMala(state);
+        canvas?.setProgress(0, getBeadsPerMala());
         updateHud();
-        showToast(safeT('toast.beadReset', 'Current mala reset to 0'));
+        showToast('Current mala reset to 0');
       }
     );
   });
 
-  firstEl('btnConfirmOk', 'confirmOkBtn')?.addEventListener('click', () => {
+  byId('confirmOk')?.addEventListener('click', () => {
     const cb = confirmCallback;
     closeConfirmModal();
     if (typeof cb === 'function') cb();
   });
-  firstEl('btnConfirmCancel', 'confirmCancelBtn')?.addEventListener('click', closeConfirmModal);
+  byId('confirmCancel')?.addEventListener('click', closeConfirmModal);
 }
 
 function handleVolumeKey(dir) {
-  const mode = getSetting('volumeKeyMode', 'off');
+  const mode = getSetting('volumeKeyMode', 'both_plus');
   if (mode === 'both_plus') {
-    if (dir === 'up' || dir === 'down') handleChant();
+    if (dir === 'up' || dir === 'down') {
+      handleChant();
+      return true;
+    }
   } else if (mode === 'up_plus_down_undo') {
-    if (dir === 'up') handleChant();
-    else if (dir === 'down') handleUndo();
+    if (dir === 'up') {
+      handleChant();
+      return true;
+    }
+    if (dir === 'down') {
+      handleUndo();
+      return true;
+    }
   }
+  return false;
 }
 
 function handleBackPressed() {
@@ -1555,7 +1535,6 @@ function bindKeyboardShortcuts() {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
       return;
     }
-
     if (activeSheetId || isConfirmModalOpen()) return;
 
     if (e.code === 'Space' || e.key === ' ' || e.key === 'ArrowUp') {
@@ -1574,20 +1553,18 @@ function bindKeyboardShortcuts() {
 
 function handlePause() {
   stopAutoChant(true);
-  audio?.suspend?.();
-  canvas?.pause?.();
+  audio?.suspend();
+  canvas?.pause();
   releaseKeepScreenOn();
   setScreenDimmed(false);
   if (state) saveState(state);
 }
 
 function handleResume() {
-  canvas?.resume?.();
-  if (dhyanaActive) {
-    setScreenDimmed(true);
-  }
+  canvas?.resume();
+  if (dhyanaActive) setScreenDimmed(true);
   if (getSetting('droneEnabled', false)) {
-    audio?.resume?.();
+    audio?.resume();
   }
   updateHud();
 }
@@ -1597,7 +1574,6 @@ function bindLifecycleHygiene() {
     if (document.hidden) handlePause();
     else handleResume();
   });
-
   window.addEventListener('pagehide', handlePause);
   window.addEventListener('beforeunload', () => {
     if (state) saveState(state);
@@ -1616,7 +1592,7 @@ function registerPwaServiceWorker() {
   ) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(() => {
-        // Non-fatal in local file:// or restricted contexts
+        // Non-fatal in restricted contexts
       });
     });
   }
@@ -1629,23 +1605,26 @@ function registerPwaServiceWorker() {
 function initApp() {
   state = loadState();
   audio = new SacredAudioEngine();
+  syncAudioConfig();
 
-  const canvasEl = firstEl('malaCanvas', 'beadCanvas') || document.querySelector('canvas');
+  const canvasEl = byId('malaCanvas');
   if (canvasEl) {
     canvas = new MalaCanvasEngine(canvasEl, {
-      material: getSetting('beadMaterial', 'rudraksha'),
-      theme: getSetting('theme', 'saffron-sandalwood'),
-      beadsPerMala: getBeadsPerMala(),
-      currentBead: Number(state?.currentBead) || 0,
-      onChant: (x, y) => handleChant(x, y),
+      onTapBead: (x, y) => {
+        if (activeSheetId || dhyanaActive || isConfirmModalOpen()) return;
+        handleChant(x, y);
+      },
+      onSwipeAdvance: (dir) => {
+        if (activeSheetId || dhyanaActive || isConfirmModalOpen()) return;
+        if (dir > 0) handleChant();
+        else handleUndo();
+      },
     });
-
-    const tapTarget = firstEl('malaStage', 'canvasStage') || canvasEl;
-    tapTarget.addEventListener('pointerdown', (e) => {
-      if (activeSheetId || dhyanaActive || isConfirmModalOpen()) return;
-      if (e.target?.closest?.('button, a, input, select')) return;
-      handleChant(e.clientX, e.clientY);
-    });
+    canvas.setTheme(getSetting('theme', 'dhyana'));
+    canvas.setMaterial(getSetting('beadMaterial', 'rudraksha'));
+    canvas.setLayout(getSetting('strandLayout', 'arc'));
+    canvas.setBeadsPerMala(getBeadsPerMala());
+    canvas.setProgress(Number(state.currentBead) || 0, getBeadsPerMala());
   }
 
   registerHostHandlers({
@@ -1655,12 +1634,15 @@ function initApp() {
       if (eventName === 'pause' || eventName === 'stop') handlePause();
       else if (eventName === 'resume' || eventName === 'start') handleResume();
     },
-    onImportJson: handleImportedJson,
+    onImportResult: handleImportedJson,
+    onExportResult: (success) => {
+      showToast(success ? 'File exported' : 'Export cancelled');
+    },
   });
 
-  applyTheme(getSetting('theme', 'saffron-sandalwood'));
+  applyTheme(getSetting('theme', 'dhyana'));
   applyLanguage(getSetting('language', 'en'));
-  setVolumeCountMode(getSetting('volumeKeyMode', 'off'));
+  setVolumeCountMode(getSetting('volumeKeyMode', 'both_plus'));
 
   bindQuickControls();
   bindDhyanaVeil();

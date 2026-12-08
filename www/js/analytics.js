@@ -10,11 +10,11 @@ const PURASHCHARANA_TARGET = 100000;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const MUHURTA_SLOTS = [
-  { key: 'brahma', labelKey: 'muhurta.brahma', fallback: 'Brahma', window: '04:00–06:00', color: '#F59E0B' },
-  { key: 'pratah', labelKey: 'muhurta.pratah', fallback: 'Pratah', window: '06:00–12:00', color: '#EA580C' },
-  { key: 'madhyahna', labelKey: 'muhurta.madhyahna', fallback: 'Madhyahna', window: '12:00–16:00', color: '#D97706' },
-  { key: 'sandhya', labelKey: 'muhurta.sandhya', fallback: 'Sandhya', window: '16:00–20:00', color: '#B45309' },
-  { key: 'ratri', labelKey: 'muhurta.ratri', fallback: 'Ratri', window: '20:00–04:00', color: '#7C3AED' },
+  { key: 'brahma', labelKey: 'muhurta_brahma', fallback: 'Brahma', window: '04:00–06:00', color: '#F59E0B' },
+  { key: 'pratah', labelKey: 'muhurta_pratah', fallback: 'Pratah', window: '06:00–10:00', color: '#EA580C' },
+  { key: 'madhyahna', labelKey: 'muhurta_madhyahna', fallback: 'Madhyahna', window: '10:00–16:00', color: '#D97706' },
+  { key: 'sayahna', labelKey: 'muhurta_sayahna', fallback: 'Sayahna', window: '16:00–20:00', color: '#B45309' },
+  { key: 'nishitha', labelKey: 'muhurta_nishitha', fallback: 'Nishitha', window: '20:00–04:00', color: '#7C3AED' },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -82,7 +82,7 @@ function formatShortDateLabel(date) {
 /* -------------------------------------------------------------------------- */
 
 function getBeadsPerMala(state) {
-  const n = Number(state?.settings?.beadsPerMala);
+  const n = Number(state?.settings?.malaLength ?? state?.settings?.beadsPerMala);
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 108;
 }
 
@@ -97,6 +97,7 @@ function getDailySankalpa(state) {
 }
 
 function getHistoryMap(state) {
+  if (state?.daily && typeof state.daily === 'object') return state.daily;
   if (state?.history && typeof state.history === 'object') return state.history;
   if (state?.dailyHistory && typeof state.dailyHistory === 'object') return state.dailyHistory;
   return {};
@@ -140,8 +141,10 @@ function extractDayStats(dayRec, filterMantraId, beadsPerMala) {
   const rawByMuhurta = dayRec.byMuhurta || dayRec.muhurtas || {};
   const byMuhurta = {};
   for (const slot of MUHURTA_SLOTS) {
-    const v = Number(rawByMuhurta[slot.key] ?? 0);
-    byMuhurta[slot.key] = Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
+    let rawVal = Number(rawByMuhurta[slot.key] ?? 0);
+    if (slot.key === 'sayahna') rawVal += Number(rawByMuhurta.sandhya ?? 0);
+    if (slot.key === 'nishitha') rawVal += Number(rawByMuhurta.ratri ?? 0);
+    byMuhurta[slot.key] = Number.isFinite(rawVal) && rawVal > 0 ? Math.round(rawVal) : 0;
   }
 
   if (filterMantraId && filterMantraId !== 'all') {
@@ -280,13 +283,15 @@ export function computeSummary(state, days = 30, filterMantraId = 'all', todayDa
     graceDayEnabled
   );
 
+  const stateLifetimeJaps = Number(state?.totals?.lifetimeJaps ?? state?.lifetimeJaps) || 0;
   const lifetimeJaps =
     filterMantraId === 'all'
-      ? Math.max(Number(state?.lifetimeJaps) || 0, historyTotalJaps)
+      ? Math.max(stateLifetimeJaps, historyTotalJaps)
       : historyTotalJaps;
+  const stateLifetimeMalas = Number(state?.totals?.lifetimeMalas ?? state?.lifetimeMalas) || 0;
   const lifetimeMalas =
     filterMantraId === 'all'
-      ? Math.max(Number(state?.lifetimeMalas) || 0, historyTotalMalas)
+      ? Math.max(stateLifetimeMalas, historyTotalMalas)
       : historyTotalMalas;
 
   // Period series (last `safeDays` days, chronological)
@@ -295,7 +300,7 @@ export function computeSummary(state, days = 30, filterMantraId = 'all', todayDa
   let periodMalas = 0;
   let peakDay = null;
   const periodByMantra = {};
-  const periodMuhurta = { brahma: 0, pratah: 0, madhyahna: 0, sandhya: 0, ratri: 0 };
+  const periodMuhurta = { brahma: 0, pratah: 0, madhyahna: 0, sayahna: 0, nishitha: 0 };
 
   for (let offset = safeDays - 1; offset >= 0; offset--) {
     const d = addDaysLocal(anchorDate, -offset);
@@ -821,9 +826,9 @@ export function renderMantraBreakdown(containerEl, mantraBreakdown, mantras = []
 
   rows.forEach((row) => {
     const meta = mantraMap.get(row.mantraId);
-    const primaryLabel = meta?.devanagari || meta?.sanskrit || meta?.name || row.mantraId;
-    const secondaryLabel =
-      meta?.name && meta.name !== primaryLabel ? meta.name : '';
+    const primaryLabel = meta?.scripts?.devanagari || meta?.devanagari || meta?.scripts?.iast || meta?.name || row.mantraId;
+    const subCandidate = meta?.scripts?.iast || meta?.name || '';
+    const secondaryLabel = subCandidate && subCandidate !== primaryLabel ? subCandidate : '';
 
     const item = document.createElement('div');
     item.className = 'breakdown-item';
@@ -994,8 +999,8 @@ export function generateCsvReport(state, mantras = []) {
     'Brahma',
     'Pratah',
     'Madhyahna',
-    'Sandhya',
-    'Ratri',
+    'Sayahna',
+    'Nishitha',
   ];
 
   const lines = [header.map(csvEscape).join(',')];
@@ -1010,8 +1015,8 @@ export function generateCsvReport(state, mantras = []) {
       stats.byMuhurta.brahma || 0,
       stats.byMuhurta.pratah || 0,
       stats.byMuhurta.madhyahna || 0,
-      stats.byMuhurta.sandhya || 0,
-      stats.byMuhurta.ratri || 0,
+      stats.byMuhurta.sayahna || 0,
+      stats.byMuhurta.nishitha || 0,
     ];
 
     if (mEntries.length > 0) {
@@ -1020,8 +1025,8 @@ export function generateCsvReport(state, mantras = []) {
         const row = [
           dateIso,
           mId,
-          meta?.name || mId,
-          meta?.devanagari || meta?.sanskrit || '',
+          meta?.scripts?.iast || meta?.name || mId,
+          meta?.scripts?.devanagari || meta?.devanagari || meta?.sanskrit || '',
           entry.japs,
           entry.malas,
           ...(idx === 0 ? muhurtaCols : [0, 0, 0, 0, 0]),
