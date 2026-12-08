@@ -79,10 +79,10 @@ const THEME_CONFIGS = {
     auraInner: 'rgba(255, 218, 118, 0.48)',
     auraMid: 'rgba(255, 140, 26, 0.24)',
     auraOuter: 'rgba(255, 140, 26, 0)',
-    rippleColor: '255, 224, 130',
-    focalRing: 'rgba(255, 232, 164, 0.48)',
-    mantraFill: '#FFF4D8',
-    mantraGlow: 'rgba(154, 48, 8, 0.65)',
+    rippleColor: '200, 90, 23',
+    focalRing: 'rgba(200, 90, 23, 0.42)',
+    mantraFill: '#7C2D12',
+    mantraGlow: 'rgba(255, 243, 232, 0.85)',
     shadowColor: 'rgba(48, 16, 4, 0.44)',
     veilColor: 'rgba(42, 14, 4, 0.48)',
     tasselColors: ['#B91C1C', '#DC2626', '#D97706', '#991B1B', '#EA580C'],
@@ -305,6 +305,12 @@ export class MalaCanvasEngine {
     if (this.isDestroyed) return;
     const dir = direction < 0 ? -1 : 1;
 
+    // Guard backward step at start of strand so currentBead doesn't wrap while offset clamps to 0
+    if (dir < 0 && this.totalBeadOffset <= 0) {
+      this.totalBeadOffset = 0;
+      this.currentBead = 0;
+      return;
+    }
     // Advance bead counters
     this.totalBeadOffset += dir;
     if (this.totalBeadOffset < 0) {
@@ -1437,7 +1443,7 @@ export class MalaCanvasEngine {
       } else {
         ctx.rotate(angle);
         const sprite = sprites[posMod(beadGlobalIdx, VARIATION_COUNT)];
-        const drawSize = (radius / 0.42) * 2;
+        const drawSize = radius / 0.42;
         if (sprite) {
           ctx.drawImage(sprite, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
         } else {
@@ -1547,8 +1553,8 @@ export class MalaCanvasEngine {
 
   _drawSumeruAndTassel(ctx, radius, strandAngle, theme) {
     // Draw 5-strand silk tassel hanging from Sumeru crown (gravity-aligned + 2-node damped pendulum)
-    const crownAttachX = Math.sin(strandAngle) * (radius * 1.15);
-    const crownAttachY = -Math.cos(strandAngle) * (radius * 1.15);
+    const crownAttachX = -Math.sin(strandAngle) * (radius * 0.95);
+    const crownAttachY = Math.cos(strandAngle) * (radius * 0.95);
 
     const len1 = radius * 1.05;
     const len2 = radius * 1.18;
@@ -1592,7 +1598,7 @@ export class MalaCanvasEngine {
     // Draw pre-rendered antique brushed-gold Sumeru crown bead
     ctx.save();
     ctx.rotate(strandAngle);
-    const drawSize = (radius / 0.34) * 2;
+    const drawSize = radius / 0.34;
     if (this.sumeruSprite) {
       ctx.drawImage(this.sumeruSprite, -drawSize * 0.5, -drawSize * 0.54, drawSize, drawSize);
     } else {
