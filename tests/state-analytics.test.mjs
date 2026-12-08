@@ -16,8 +16,11 @@ import {
   addCustomMantra,
   updateCustomMantra,
   deleteCustomMantra,
+  STORAGE_KEY,
+  loadState,
   exportStateJson,
   importStateJson,
+  resetAllData,
 } from '../www/js/state.js';
 import {
   computeSummary,
@@ -265,4 +268,150 @@ test('i18n.js and mantras.js data integrity', () => {
   assert.ok(Object.keys(THEMES).length >= 4);
   assert.equal(getMantraById('shiva').id, 'shiva');
   assert.equal(getAllMantras([]).length, BUILT_IN_MANTRAS.length);
+});
+
+test('edge cases: undo across mala boundary & empty stack', () => {
+  installMemoryStorage();
+  const s = createInitialState();
+  // Empty stack undo is a safe no-op
+  const emptyRes = undoChant(s);
+  assert.equal(emptyRes.undone, false);
+  assert.equal(s.currentBead, 0);
+
+  // Advance to 107, then 108 (mala completes -> currentBead wraps to 0)
+  for (let i = 0; i < 108; i++) recordChant(s, 1);
+  assert.equal(s.currentBead, 0);
+  assert.equal(s.totals.lifetimeMalas, 1);
+  assert.equal(s.totals.lifetimeJaps, 108);
+
+  // Undo across mala boundary restores bead 107 and decrements mala count
+  const u = undoChant(s);
+  assert.equal(u.undone, true);
+  assert.equal(s.currentBead, 107);
+  assert.equal(s.totals.lifetimeMalas, 0);
+  assert.equal(s.totals.lifetimeJaps, 107);
+});
+
+test('edge cases: mid-mala malaLength change + undo & resetCurrentMala + undo', () => {
+  installMemoryStorage();
+  const s = createInitialState();
+  for (let i = 0; i < 40; i++) recordChant(s, 1);
+  assert.equal(s.currentBead, 40);
+
+  // Shrink malaLength to 27 mid-mala and undo: prevBead must clamp to < 27
+  s.settings.malaLength = 27;
+  const u = undoChant(s);
+  assert.equal(u.undone, true);
+  assert.ok(s.currentBead < 27 && s.currentBead >= 0, 'Clamped bead must stay within new malaLength');
+
+  // resetCurrentMala clears undoStack so subsequent undo is a no-op
+  recordChant(s, 1);
+  resetCurrentMala(s);
+  assert.equal(s.currentBead, 0);
+  assert.equal(s.undoStack.length, 0);
+  assert.equal(undoChant(s).undone, false);
+});
+
+test('edge cases: resetAllData() clears storage and restores clean 0-count state', () => {
+  installMemoryStorage();
+  const s = createInitialState();
+  recordChant(s, 5);
+  addCustomMantra(s, { devanagari: 'ॐ श्रीं नमः', iast: 'Om Shreem Namah' });
+  assert.equal(s.totals.lifetimeJaps, 5);
+  assert.equal(s.customMantras.length, 1);
+
+  const fresh = resetAllData();
+  assert.equal(fresh.currentBead, 0);
+  assert.equal(fresh.totals.lifetimeJaps, 0);
+  assert.equal(fresh.totals.lifetimeMalas, 0);
+  assert.deepEqual(fresh.daily, {});
+  assert.deepEqual(fresh.customMantras, []);
+});
+
+test('edge cases: corrupted localStorage & malformed importStateJson payloads', () => {
+  installMemoryStorage();
+  // Corrupted JSON in localStorage falls back cleanly
+  globalThis.localStorage.setItem(STORAGE_KEY, '{not-valid-json');
+  const recovered = loadState();
+  assert.equal(recovered.currentBead, 0);
+  assert.equal(recovered.settings.volume, 0.75);
+
+  // Reject array & null in importStateJson
+  assert.throws(() => importStateJson('[]'));
+  assert.throws(() => importStateJson('null'));
+  assert.throws(() => importStateJson('{"state":[]}'));
+
+  // Malformed nested fields are sanitized safely
+  const messy = JSON.stringify({
+    state: {
+      settings: { volume: 'bad', malaLength: 999, minTapDebounceMs: 'NaN', autoChantBpm: null, dailySankalpaMalas: -5 },
+      totals: { lifetimeJaps: 'oops', lifetimeMalas: -3 },
+      daily: { 'not-a-date': { japs: 10 }, '2026-12-08': 'corrupt', '2026-12-07': { japs: 108, malas: 1, byMuhurta: { brahma: 'bad' } } },
+      byMantra: [],
+      customMantras: [null, { id: '' }, { id: 'ok1', scripts: { devanagari: 'ॐ' } }],
+    },
+  });
+  const sanitized = importStateJson(messy);
+  assert.equal(sanitized.settings.volume, 0.75);
+  assert.equal(sanitized.settings.malaLength, 108);
+  assert.equal(sanitized.settings.minTapDebounceMs, 120);
+  assert.equal(sanitized.settings.autoChantBpm, 40);
+  assert.equal(sanitized.settings.dailySankalpaMalas, 1);
+  assert.equal(sanitized.totals.lifetimeJaps, 0);
+  assert.equal(sanitized.totals.lifetimeMalas, 0);
+  assert.equal(sanitized.daily['not-a-date'], undefined);
+  assert.equal(sanitized.daily['2026-12-08'], undefined);
+  assert.equal(sanitized.daily['2026-12-07'].japs, 108);
+  assert.equal(sanitized.daily['2026-12-07'].byMuhurta.brahma, 0);
+  assert.deepEqual(sanitized.byMantra, {});
+  assert.equal(sanitized.customMantras.length, 1);
+  assert.equal(sanitized.customMantras[0].id, 'ok1');
+});
+
+test('edge cases: empty-history analytics & CSV generation', () => {
+  installMemoryStorage();
+  const s = createInitialState();
+  const sum = computeSummary(s, 30, 'all', new Date(2026, 11, 8, 12, 0, 0));
+  assert.equal(sum.todayJaps, 0);
+  assert.equal(sum.todayMalas, 0);
+  assert.equal(sum.currentStreak, 0);
+  assert.equal(sum.longestStreak, 0);
+  assert.equal(sum.lifetimeJaps, 0);
+  assert.equal(sum.dailyAvg, 0);
+  assert.equal(sum.peakDay, null);
+  assert.deepEqual(sum.mantraBreakdown, []);
+
+  const csv = generateCsvReport(s, BUILT_IN_MANTRAS);
+  const lines = csv.trim().split(/\r?\n/);
+  assert.equal(lines.length, 1, 'Empty history CSV should contain only the header row');
+});
+
+test('edge cases: midnight rollover (23:59 -> 00:01 nishitha)', () => {
+  installMemoryStorage();
+  const s = createInitialState();
+  const lateNight = new Date(2026, 11, 8, 23, 59, 0);
+  const afterMidnight = new Date(2026, 11, 9, 0, 1, 0);
+
+  const r1 = recordChant(s, 1, lateNight);
+  const r2 = recordChant(s, 1, afterMidnight);
+
+  assert.equal(r1.isoDate, '2026-12-08');
+  assert.equal(r1.muhurta, 'nishitha');
+  assert.equal(r2.isoDate, '2026-12-09');
+  assert.equal(r2.muhurta, 'nishitha');
+  assert.equal(s.daily['2026-12-08'].japs, 1);
+  assert.equal(s.daily['2026-12-09'].japs, 1);
+});
+
+test('edge cases: deleting active custom mantra & MAX_UNDO_STACK eviction', () => {
+  installMemoryStorage();
+  const s = createInitialState();
+  const { mantra } = addCustomMantra(s, { devanagari: 'ॐ ह्रीं नमः', iast: 'Om Hreem Namah' });
+  s.activeMantraId = mantra.id;
+  deleteCustomMantra(s, mantra.id);
+  assert.equal(s.activeMantraId, 'ram', 'Deleting active custom mantra must fall back to default ram');
+
+  // Record 75 chants (> MAX_UNDO_STACK of 60) and verify stack caps at 60
+  for (let i = 0; i < 75; i++) recordChant(s, 1);
+  assert.equal(s.undoStack.length, 60);
 });

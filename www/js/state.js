@@ -122,45 +122,158 @@ export function createInitialState() {
   };
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isPlainObject(val) {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+function safeNonNegInt(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : fallback;
+}
+
+function sanitizeMuhurtaMap(raw) {
+  const out = createEmptyMuhurtaMap();
+  if (!isPlainObject(raw)) return out;
+  for (const key of MUHURTA_KEYS) {
+    out[key] = safeNonNegInt(raw[key], 0);
+  }
+  return out;
+}
+
+function sanitizeByMantraMap(raw) {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  for (const [mId, entry] of Object.entries(raw)) {
+    if (!mId || FORBIDDEN_KEYS.has(mId) || !isPlainObject(entry)) continue;
+    out[mId] = {
+      japs: safeNonNegInt(entry.japs, 0),
+      malas: safeNonNegInt(entry.malas, 0),
+    };
+  }
+  return out;
+}
+
+function sanitizeDailyMap(raw) {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  for (const [dateKey, bucket] of Object.entries(raw)) {
+    if (FORBIDDEN_KEYS.has(dateKey) || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !isPlainObject(bucket)) {
+      continue;
+    }
+    out[dateKey] = {
+      japs: safeNonNegInt(bucket.japs, 0),
+      malas: safeNonNegInt(bucket.malas, 0),
+      byMantra: sanitizeByMantraMap(bucket.byMantra),
+      byMuhurta: sanitizeMuhurtaMap(bucket.byMuhurta),
+      manualEntries: Array.isArray(bucket.manualEntries)
+        ? bucket.manualEntries.filter((e) => isPlainObject(e))
+        : [],
+    };
+  }
+  return out;
+}
+
+function sanitizeCustomMantras(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || !item.id || FORBIDDEN_KEYS.has(item.id)) continue;
+    const scriptsObj = isPlainObject(item.scripts) ? item.scripts : {};
+    const primary = String(scriptsObj.devanagari || scriptsObj.iast || item.devanagari || '').trim();
+    if (!primary) continue;
+    const iast = String(scriptsObj.iast || item.iast || primary).trim() || primary;
+    const meaningObj = isPlainObject(item.meaning) ? item.meaning : {};
+    const meaningStr = typeof item.meaning === 'string' ? item.meaning.trim() : '';
+    out.push({
+      id: item.id,
+      isCustom: true,
+      deity: String(item.deity || 'Custom').trim() || 'Custom',
+      recommendedBead: String(item.recommendedBead || 'rudraksha'),
+      defaultTarget: safeNonNegInt(item.defaultTarget, 108) || 108,
+      scripts: {
+        devanagari: primary,
+        iast,
+        kannada: String(scriptsObj.kannada || primary),
+        tamil: String(scriptsObj.tamil || primary),
+        telugu: String(scriptsObj.telugu || primary),
+      },
+      meaning: {
+        en: String(meaningObj.en ?? meaningStr).trim(),
+        hi: String(meaningObj.hi ?? meaningStr).trim(),
+      },
+    });
+  }
+  return out;
+}
+
+function sanitizeUndoStack(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((entry) => isPlainObject(entry) && typeof entry.isoDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.isoDate))
+    .slice(-MAX_UNDO_STACK)
+    .map((entry) => ({
+      type: entry.type === 'instant_mala' ? 'instant_mala' : 'chant',
+      delta: safeNonNegInt(entry.delta, 1) || 1,
+      completedMalas: safeNonNegInt(entry.completedMalas, 0),
+      prevBead: safeNonNegInt(entry.prevBead, 0),
+      mantraId: typeof entry.mantraId === 'string' && entry.mantraId && !FORBIDDEN_KEYS.has(entry.mantraId) ? entry.mantraId : 'ram',
+      isoDate: entry.isoDate,
+      muhurta: MUHURTA_KEYS.includes(entry.muhurta) ? entry.muhurta : 'pratah',
+    }));
+}
+
 function normalizeState(raw) {
   const base = createInitialState();
-  if (!raw || typeof raw !== 'object') return base;
+  if (!isPlainObject(raw)) return base;
+
+  const rawSettings = isPlainObject(raw.settings) ? raw.settings : {};
+  const cleanSettings = { ...base.settings };
+  for (const [k, v] of Object.entries(rawSettings)) {
+    if (!FORBIDDEN_KEYS.has(k) && Object.prototype.hasOwnProperty.call(base.settings, k)) {
+      cleanSettings[k] = v;
+    }
+  }
+
+  const toNum = (v) => (v === null || v === '' || typeof v === 'boolean' ? NaN : Number(v));
+
+  const validLengths = [27, 54, 108];
+  const rawLen = toNum(cleanSettings.malaLength);
+  cleanSettings.malaLength = Number.isFinite(rawLen) && validLengths.includes(rawLen) ? rawLen : 108;
+
+  const rawSankalpa = toNum(cleanSettings.dailySankalpaMalas);
+  cleanSettings.dailySankalpaMalas = Number.isFinite(rawSankalpa) ? Math.max(1, Math.min(108, Math.floor(rawSankalpa))) : 1;
+
+  const rawVol = toNum(cleanSettings.volume);
+  cleanSettings.volume = Number.isFinite(rawVol) ? Math.min(1, Math.max(0, rawVol)) : 0.75;
+
+  const rawDeb = toNum(cleanSettings.minTapDebounceMs);
+  cleanSettings.minTapDebounceMs = Number.isFinite(rawDeb) ? Math.min(500, Math.max(0, Math.floor(rawDeb))) : 120;
+
+  const rawBpm = toNum(cleanSettings.autoChantBpm);
+  cleanSettings.autoChantBpm = Number.isFinite(rawBpm) ? Math.min(120, Math.max(15, Math.floor(rawBpm))) : 40;
 
   const merged = {
     ...base,
-    activeMantraId: typeof raw.activeMantraId === 'string' && raw.activeMantraId ? raw.activeMantraId : base.activeMantraId,
-    currentBead: Math.max(0, Math.floor(Number(raw.currentBead) || 0)),
-    sessionMalas: Math.max(0, Math.floor(Number(raw.sessionMalas) || 0)),
-    sessionChants: Math.max(0, Math.floor(Number(raw.sessionChants) || 0)),
-    sessionStartedAt: typeof raw.sessionStartedAt === 'number' ? raw.sessionStartedAt : null,
-    settings: {
-      ...base.settings,
-      ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}),
-    },
+    activeMantraId: typeof raw.activeMantraId === 'string' && raw.activeMantraId && !FORBIDDEN_KEYS.has(raw.activeMantraId)
+      ? raw.activeMantraId
+      : base.activeMantraId,
+    currentBead: safeNonNegInt(raw.currentBead, 0),
+    sessionMalas: safeNonNegInt(raw.sessionMalas, 0),
+    sessionChants: safeNonNegInt(raw.sessionChants, 0),
+    sessionStartedAt: typeof raw.sessionStartedAt === 'number' && Number.isFinite(raw.sessionStartedAt) ? raw.sessionStartedAt : null,
+    settings: cleanSettings,
     totals: {
-      lifetimeJaps: Math.max(0, Math.floor(Number(raw.totals?.lifetimeJaps) || 0)),
-      lifetimeMalas: Math.max(0, Math.floor(Number(raw.totals?.lifetimeMalas) || 0)),
+      lifetimeJaps: safeNonNegInt(raw.totals?.lifetimeJaps, 0),
+      lifetimeMalas: safeNonNegInt(raw.totals?.lifetimeMalas, 0),
     },
-    daily: raw.daily && typeof raw.daily === 'object' ? raw.daily : {},
-    byMantra: raw.byMantra && typeof raw.byMantra === 'object' ? raw.byMantra : {},
-    byMuhurta: {
-      ...createEmptyMuhurtaMap(),
-      ...(raw.byMuhurta && typeof raw.byMuhurta === 'object' ? raw.byMuhurta : {}),
-    },
-    customMantras: Array.isArray(raw.customMantras) ? raw.customMantras : [],
-    undoStack: Array.isArray(raw.undoStack) ? raw.undoStack.slice(-MAX_UNDO_STACK) : [],
+    daily: sanitizeDailyMap(raw.daily),
+    byMantra: sanitizeByMantraMap(raw.byMantra),
+    byMuhurta: sanitizeMuhurtaMap(raw.byMuhurta),
+    customMantras: sanitizeCustomMantras(raw.customMantras),
+    undoStack: sanitizeUndoStack(raw.undoStack),
   };
-
-  const validLengths = [27, 54, 108];
-  if (!validLengths.includes(Number(merged.settings.malaLength))) {
-    merged.settings.malaLength = 108;
-  } else {
-    merged.settings.malaLength = Number(merged.settings.malaLength);
-  }
-  merged.settings.dailySankalpaMalas = Math.max(1, Math.floor(Number(merged.settings.dailySankalpaMalas) || 1));
-  merged.settings.volume = Math.min(1, Math.max(0, Number(merged.settings.volume ?? 0.75)));
-  merged.settings.minTapDebounceMs = Math.min(500, Math.max(0, Math.floor(Number(merged.settings.minTapDebounceMs ?? 120))));
-  merged.settings.autoChantBpm = Math.min(120, Math.max(15, Math.floor(Number(merged.settings.autoChantBpm ?? 40))));
 
   if (merged.currentBead >= merged.settings.malaLength) {
     merged.currentBead = merged.currentBead % merged.settings.malaLength;
@@ -279,7 +392,8 @@ export function undoChant(state) {
   const action = state.undoStack.pop();
   const { delta, completedMalas, prevBead, mantraId, isoDate, muhurta } = action;
 
-  state.currentBead = Math.max(0, prevBead);
+  const malaLength = Number(state.settings?.malaLength) || 108;
+  state.currentBead = Math.min(malaLength - 1, Math.max(0, prevBead));
   state.sessionChants = Math.max(0, (state.sessionChants || 0) - delta);
   state.sessionMalas = Math.max(0, (state.sessionMalas || 0) - completedMalas);
 
@@ -396,6 +510,7 @@ export function logManualEntry(state, entry = {}) {
  */
 export function resetCurrentMala(state) {
   state.currentBead = 0;
+  state.undoStack = [];
   saveState(state);
   return state;
 }
@@ -529,8 +644,8 @@ export function exportStateJson(state) {
  */
 export function importStateJson(jsonStr) {
   const parsed = JSON.parse(jsonStr);
-  const candidate = parsed && typeof parsed === 'object' && parsed.state ? parsed.state : parsed;
-  if (!candidate || typeof candidate !== 'object' || (!candidate.settings && !candidate.totals && !candidate.daily)) {
+  const candidate = isPlainObject(parsed) && parsed.state !== undefined ? parsed.state : parsed;
+  if (!isPlainObject(candidate) || (!candidate.settings && !candidate.totals && !candidate.daily)) {
     throw new Error('Invalid Bhakti Mala backup format.');
   }
   const normalized = normalizeState(candidate);

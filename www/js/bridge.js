@@ -219,6 +219,7 @@ export function requestImportJson() {
   input.type = 'file';
   input.accept = '.json,application/json';
   input.style.display = 'none';
+  input.addEventListener('cancel', () => input.remove());
   input.addEventListener('change', () => {
     const file = input.files && input.files[0];
     if (!file) {
