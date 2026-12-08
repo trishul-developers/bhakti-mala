@@ -36,9 +36,9 @@ bhakti-mala/
 │   └── phonepe-metadata.json    # 12-language (English + 11 Indian languages) store metadata
 ├── tests/
 │   └── state-analytics.test.mjs # Node built-in test runner suite
-└── .github/workflows/
-    ├── verify.yml               # PR & main CI: offline audit, unit tests, debug APK, 0-permission check
-    └── release.yml              # Tag v* release: signed APK/AAB, PWA zip, SHA256SUMS, optional PhonePe deploy
+└── docs/ci-workflows/
+    ├── verify.yml               # PR & main CI template: offline audit, unit tests, debug APK
+    └── release.yml              # Tag v* release template: signed APK & PhonePe metadata
 ```
 
 ## Development & Build Commands
@@ -61,7 +61,10 @@ node scripts/sync-phonepe-metadata.mjs --validate-only
 # Bump SemVer across package.json and www/sw.js
 npm run set-version -- 1.0.1
 
-# Build Android Debug APK
+# Install CI workflow templates into .github/workflows/
+mkdir -p .github/workflows && cp docs/ci-workflows/*.yml .github/workflows/
+
+# Build Android Debug APK (auto-generates launcher PNGs if missing)
 cd android && gradle assembleDebug
 ```
 

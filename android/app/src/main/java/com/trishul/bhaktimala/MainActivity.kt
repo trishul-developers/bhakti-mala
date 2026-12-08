@@ -62,6 +62,9 @@ class MainActivity : Activity() {
     private var volumeCountMode: String = "off"
     private var lastVolumeKeyTimeMs: Long = 0L
 
+    @Volatile
+    private var backInterceptEnabled: Boolean = false
+
     private var keepScreenOnRequested: Boolean = false
     private var screenDimmedRequested: Boolean = false
 
@@ -168,7 +171,7 @@ class MainActivity : Activity() {
         if (existing != null) {
             rootContainer.removeView(existing)
             try {
-                existing.removeJavascriptInterface("AndroidBridge")
+                existing.removeJavascriptInterface("BhaktiMalaBridge")
                 existing.destroy()
             } catch (_: Throwable) {
                 // Best-effort cleanup of crashed or old WebView
@@ -217,7 +220,7 @@ class MainActivity : Activity() {
 
             webChromeClient = WebChromeClient()
             webViewClient = OfflineAssetWebViewClient()
-            addJavascriptInterface(AndroidBridge(this@MainActivity, this), "AndroidBridge")
+            addJavascriptInterface(AndroidBridge(this@MainActivity, this), "BhaktiMalaBridge")
         }
 
         webView = wv
@@ -347,7 +350,7 @@ class MainActivity : Activity() {
             val matchesMode = when (mode) {
                 "up" -> isVolumeUp
                 "down" -> isVolumeDown
-                "both" -> isVolumeUp || isVolumeDown
+                "both", "both_plus", "up_plus_down_undo" -> isVolumeUp || isVolumeDown
                 else -> false
             }
 
@@ -402,9 +405,13 @@ class MainActivity : Activity() {
 
     internal fun setVolumeCountModeInternal(mode: String) {
         volumeCountMode = when (mode.lowercase()) {
-            "up", "down", "both" -> mode.lowercase()
+            "up", "down", "both", "both_plus", "up_plus_down_undo" -> mode.lowercase()
             else -> "off"
         }
+    }
+
+    internal fun setBackInterceptEnabledInternal(enabled: Boolean) {
+        backInterceptEnabled = enabled
     }
 
     internal fun setKeepScreenOnInternal(enabled: Boolean) {
@@ -572,7 +579,7 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacksAndMessages(null)
         webView?.let { wv ->
             rootContainer.removeView(wv)
-            wv.removeJavascriptInterface("AndroidBridge")
+            wv.removeJavascriptInterface("BhaktiMalaBridge")
             wv.destroy()
         }
         webView = null
@@ -592,16 +599,16 @@ class MainActivity : Activity() {
             activity.runOnUiThread {
                 val view = viewRef.get() ?: return@runOnUiThread
                 when (type.lowercase()) {
-                    "bead", "light" -> {
+                    "bead", "light", "ui" -> {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
-                    "quarter" -> {
+                    "quarter", "meru" -> {
                         val handled = view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         if (!handled) {
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         }
                     }
-                    "mala_complete" -> {
+                    "mala_complete", "mala", "heavy" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                         } else {
@@ -644,6 +651,11 @@ class MainActivity : Activity() {
             activity.runOnUiThread {
                 activity.setScreenDimmedInternal(dimmed)
             }
+        }
+
+        @JavascriptInterface
+        fun setBackInterceptEnabled(enabled: Boolean) {
+            activityRef.get()?.setBackInterceptEnabledInternal(enabled)
         }
 
         @JavascriptInterface

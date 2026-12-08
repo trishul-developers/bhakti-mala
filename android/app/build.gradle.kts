@@ -27,7 +27,17 @@ val appVersionCode = deriveVersionCode(appVersionName)
 
 val generatedWebAssetsDir = layout.buildDirectory.dir("generated/assets/web")
 
+val generateIcons by tasks.registering(Exec::class) {
+    workingDir = rootProject.file("..")
+    commandLine("node", "scripts/generate-icons.mjs")
+    onlyIf {
+        !file("src/main/res/mipmap-mdpi/ic_launcher.png").exists() ||
+            !rootProject.file("../www/icons/icon-192.png").exists()
+    }
+}
+
 val syncWebAssets by tasks.registering(Sync::class) {
+    dependsOn(generateIcons)
     from(rootProject.file("../www")) {
         exclude("sw.js", "manifest.webmanifest")
     }
@@ -117,7 +127,7 @@ android {
 }
 
 tasks.named("preBuild") {
-    dependsOn(syncWebAssets)
+    dependsOn(generateIcons, syncWebAssets)
 }
 
 dependencies {
