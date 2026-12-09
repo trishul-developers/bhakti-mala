@@ -3,7 +3,7 @@
  * Precaches all local app assets; skips interception on Android WebViewAssetLoader host.
  */
 
-const CACHE_NAME = 'bhakti-mala-v1.0.0';
+const CACHE_NAME = 'bhakti-mala-v0.2.0';
 
 const PRECACHE_URLS = [
   './',

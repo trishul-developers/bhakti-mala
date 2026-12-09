@@ -58,7 +58,7 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           umask 077
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "${{ runner.temp }}/release.jks"
 
       - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
@@ -109,22 +109,6 @@ jobs:
           (cd release-artifacts && sha256sum * > SHA256SUMS.txt)
           cat release-artifacts/SHA256SUMS.txt
 
-      - name: Sync PhonePe Appstore Metadata
-        if: ${{ secrets.PHONEPE_APPSTORE_API_TOKEN != '' }}
-        env:
-          PHONEPE_APPSTORE_API_TOKEN: ${{ secrets.PHONEPE_APPSTORE_API_TOKEN }}
-        run: node scripts/sync-phonepe-metadata.mjs --cancel-in-review
-
-      - name: Deploy AAB to PhonePe Indus Appstore
-        if: ${{ secrets.PHONEPE_APPSTORE_API_TOKEN != '' }}
-        uses: PhonePe/Indus-Flows@d0b550922eff1366945ffe6137a44609752c6dc4
-        with:
-          package_name: com.trishul.bhaktimala
-          api_key: ${{ secrets.PHONEPE_APPSTORE_API_TOKEN }}
-          artifact_path: android/app/build/outputs/bundle/release/app-release.aab
-          keystore_source: none
-          operation_mode: deploy_only
-
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -133,6 +117,35 @@ jobs:
           files: |
             release-artifacts/*
             store-assets/phonepe-metadata.json
+
+      - name: Check PhonePe Appstore token
+        id: phonepe_check
+        env:
+          PHONEPE_APPSTORE_API_TOKEN: ${{ secrets.PHONEPE_APPSTORE_API_TOKEN }}
+        run: |
+          if [ -n "${PHONEPE_APPSTORE_API_TOKEN:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sync PhonePe Appstore Metadata
+        if: steps.phonepe_check.outputs.enabled == 'true'
+        continue-on-error: true
+        env:
+          PHONEPE_APPSTORE_API_TOKEN: ${{ secrets.PHONEPE_APPSTORE_API_TOKEN }}
+        run: node scripts/sync-phonepe-metadata.mjs --cancel-in-review
+
+      - name: Deploy AAB to PhonePe Indus Appstore
+        if: steps.phonepe_check.outputs.enabled == 'true'
+        continue-on-error: true
+        uses: PhonePe/Indus-Flows@d0b550922eff1366945ffe6137a44609752c6dc4
+        with:
+          package_name: com.trishul.bhaktimala
+          api_key: ${{ secrets.PHONEPE_APPSTORE_API_TOKEN }}
+          artifact_path: android/app/build/outputs/bundle/release/app-release.aab
+          keystore_source: none
+          operation_mode: deploy_only
 
       - name: Shred temporary keystore
         if: always()
