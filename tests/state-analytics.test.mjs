@@ -473,3 +473,12 @@ test('audio/credits.json schema, file existence, and zero external URL literals'
     assert.ok(fs.existsSync(path.join(ROOT, 'www', asset.file)), `Missing asset file: ${asset.file}`);
   }
 });
+
+test('SacredAudioEngine exposes all tap and BG methods (playBellTap, playBowlTap, playOmChant, setDrone)', async () => {
+  const { SacredAudioEngine } = await import('../www/js/audio-engine.js');
+  const eng = new SacredAudioEngine();
+  for (const fn of ['playBead', 'playBellTap', 'playBowlTap', 'playQuarterChime', 'playMalaComplete', 'playOmChant', 'setDrone', 'preloadDefaults']) {
+    assert.equal(typeof eng[fn], 'function', `Missing SacredAudioEngine.${fn}`);
+  }
+  eng.destroy();
+});

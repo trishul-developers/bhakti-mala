@@ -466,6 +466,8 @@ function handleChant(tapX = null, tapY = null) {
       audio?.playOmChant();
     } else if (soundMode === 'bell') {
       audio?.playBellTap();
+    } else if (soundMode === 'bowl') {
+      audio?.playBowlTap();
     } else if (soundMode === 'bead') {
       audio?.playBead(beadMaterial);
     }
@@ -580,6 +582,8 @@ function setDroneState(enabled, showFeedback = true) {
       bg_gayatri: 'Gayatri Mantra',
       bg_mahamrityunjaya: 'Mahamrityunjaya Mantra',
       bg_guru_stotram: 'Guru Stotram',
+      bg_singing_bowl: 'Tibetan Singing Bowl',
+      bg_samaveda: 'Samaveda Vedic Chant',
     };
     const bgLabel = BG_LABELS[shruti] || `Tanpura (${shruti})`;
     showToast(next ? `${bgLabel} on` : `${bgLabel} off`);
@@ -1156,6 +1160,7 @@ function bindStudioControls() {
       syncAudioConfig();
       if (mode === 'om') audio?.playOmChant();
       else if (mode === 'bell') audio?.playBellTap();
+      else if (mode === 'bowl') audio?.playBowlTap();
       else if (mode === 'bead') audio?.playBead(getSetting('beadMaterial', 'rudraksha'));
       renderStudioSheet();
     });

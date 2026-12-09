@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "assets": [
     {
       "id": "bg_gayatri",
@@ -71,6 +71,36 @@
       "licenseNotes": "Zero-latency Web Audio API procedural synthesis",
       "sourceDisplay": "github.com/trishul-developers/bhakti-mala",
       "file": "js/audio-engine.js"
+    },
+    {
+      "id": "bg_singing_bowl",
+      "category": "ambience",
+      "title": "Tibetan Singing Bowl (Sustained BG)",
+      "artist": "Valera N. Trubin",
+      "license": "CC-BY 4.0",
+      "licenseNotes": "18s seamless loop mastered to -23 LUFS",
+      "sourceDisplay": "commons.wikimedia.org/wiki/File:The_sound_of_a_singing_bowl.wav",
+      "file": "audio/bg_singing_bowl.mp3"
+    },
+    {
+      "id": "bowl_tap",
+      "category": "sfx",
+      "title": "11-Inch Tibetan Singing Bowl (Bead Tap)",
+      "artist": "Wikimedia Commons Contributor (דג בלי מלח)",
+      "license": "CC BY-SA 4.0",
+      "licenseNotes": "0.65s warm strike mastered to -16 LUFS",
+      "sourceDisplay": "commons.wikimedia.org/wiki/File:Tibetan_Singing_Bowl_hit_11inch.flac",
+      "file": "audio/bowl_tap.mp3"
+    },
+    {
+      "id": "bg_samaveda",
+      "category": "chant",
+      "title": "Aajya Stotram (Samaveda Vedic Chanting)",
+      "artist": "Puranastudy",
+      "license": "CC BY-SA 4.0",
+      "licenseNotes": "32s meditative Vedic excerpt mastered to -22 LUFS",
+      "sourceDisplay": "commons.wikimedia.org/wiki/File:आज्यस्तोत्रम्_(तृतीयम्)_Aajya_stotram_(_III).ogg",
+      "file": "audio/bg_samaveda.mp3"
     }
   ]
 }

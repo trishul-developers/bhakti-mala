@@ -118,6 +118,8 @@ const BG_SAMPLE_IDS = new Set([
   'bg_gayatri',
   'bg_mahamrityunjaya',
   'bg_guru_stotram',
+  'bg_singing_bowl',
+  'bg_samaveda',
 ]);
 
 export class SacredAudioEngine {
@@ -373,6 +375,7 @@ export class SacredAudioEngine {
     this.preloadSample('bell_quarter');
     this.preloadSample('bell_mala');
     this.preloadSample('om_tap');
+    this.preloadSample('bowl_tap');
   }
 
   _stopActiveVoiceSample(immediate = false) {
@@ -468,6 +471,10 @@ export class SacredAudioEngine {
     }
     if (this.config.soundMode === 'bell' || this.config.soundMode === 'chime') {
       this.playBellTap();
+      return;
+    }
+    if (this.config.soundMode === 'bowl') {
+      this.playBowlTap();
       return;
     }
     this._playBeadClickInternal(materialId);
@@ -594,6 +601,20 @@ export class SacredAudioEngine {
   // ---------------------------------------------------------------------------
   // Gentle Kansa Bell-Metal Quarter Chime (1046.5Hz + 2888Hz, 900ms decay)
   // ---------------------------------------------------------------------------
+
+  playBellTap() {
+    if (this._isMuted()) return;
+    if (this._tryPlaySample('bell_tap', { gain: 0.82, isBell: true })) return;
+    if (this._sampleLoading.has('bell_tap')) return;
+    this.playQuarterChime();
+  }
+
+  playBowlTap() {
+    if (this._isMuted()) return;
+    if (this._tryPlaySample('bowl_tap', { gain: 0.84, isBell: true })) return;
+    if (this._sampleLoading.has('bowl_tap')) return;
+    this.playQuarterChime();
+  }
 
   playQuarterChime() {
     if (this._isMuted()) return;
