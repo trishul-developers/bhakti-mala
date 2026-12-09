@@ -358,6 +358,9 @@ class MainActivity : Activity() {
             "webp" -> "image/webp"
             "woff2" -> "font/woff2"
             "ico" -> "image/x-icon"
+            "mp3" -> "audio/mpeg"
+            "ogg" -> "audio/ogg"
+            "wav" -> "audio/wav"
             else -> "application/octet-stream"
         }
     }

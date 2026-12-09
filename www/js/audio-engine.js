@@ -128,7 +128,7 @@ export class SacredAudioEngine {
       volume: 0.78,
       beadMaterial: 'rudraksha',
       droneEnabled: false,
-      droneShruti: 'C3',
+      droneShruti: 'bell_bg',
     };
 
     // Active Tanpura drone state
@@ -136,8 +136,13 @@ export class SacredAudioEngine {
     this._droneStopTimer = null;
     this._pendingDroneCleanup = null;
 
-    // Active Om voice reference for gentle voice-stealing on rapid taps
+    // Active voice/sample references for gentle voice-stealing on rapid taps
     this._activeOmVoice = null;
+    this._activeVoiceSample = null;
+    this._activeBellVoices = [];
+    this._sampleBuffers = new Map();
+    this._sampleLoading = new Map();
+    this._bgSampleRequestId = 0;
 
     // 15s idle AudioContext auto-suspend timer (releases Android Audio HAL when quiet)
     this._idleSuspendTimer = null;
@@ -318,6 +323,132 @@ export class SacredAudioEngine {
   // 3-Layer Organic Bead-Click Synthesis (45–90ms)
   // ---------------------------------------------------------------------------
 
+  // ---------------------------------------------------------------------------
+  // Offline MP3 Sample Loader & Voice-Stealing Player (audio/*.mp3)
+  // ---------------------------------------------------------------------------
+
+  preloadSample(key) {
+    if (!key || this.isDestroyed || !this.ctx || typeof fetch !== 'function') {
+      return Promise.resolve(null);
+    }
+    if (this._sampleBuffers.has(key)) {
+      return Promise.resolve(this._sampleBuffers.get(key));
+    }
+    if (this._sampleLoading.has(key)) {
+      return this._sampleLoading.get(key);
+    }
+    const ctxRef = this.ctx;
+    const promise = fetch(`audio/${key}.mp3`)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => {
+        if (!arr || this.isDestroyed || !ctxRef || ctxRef.state === 'closed') return null;
+        return ctxRef.decodeAudioData(arr);
+      })
+      .then((buf) => {
+        if (buf && !this.isDestroyed) {
+          this._sampleBuffers.set(key, buf);
+        }
+        return buf || null;
+      })
+      .catch(() => null)
+      .finally(() => {
+        this._sampleLoading.delete(key);
+      });
+    this._sampleLoading.set(key, promise);
+    return promise;
+  }
+
+  preloadDefaults() {
+    if (!this.ctx && !this.unlock()) return;
+    this.preloadSample('bell_tap');
+    this.preloadSample('bell_mala');
+    this.preloadSample('om');
+  }
+
+  _stopActiveVoiceSample(immediate = false) {
+    const prev = this._activeVoiceSample;
+    if (!prev) return;
+    this._activeVoiceSample = null;
+    try {
+      if (!immediate && this.ctx && this.ctx.state === 'running') {
+        const now = this.ctx.currentTime;
+        prev.gain.gain.cancelScheduledValues(now);
+        const cur = Math.max(0.0001, prev.gain.gain.value || 0.01);
+        prev.gain.gain.setValueAtTime(cur, now);
+        prev.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+        prev.source.stop(now + 0.07);
+      } else {
+        prev.source.stop();
+        prev.gain.disconnect();
+      }
+    } catch (_) {}
+  }
+
+  _playSampleBuffer(buffer, { gain = 0.85, isVoice = false, isBell = false } = {}) {
+    if (!this.ctx || !this.dryBus || !buffer || this.isDestroyed) return false;
+    this._ensureContextRunning();
+    const idleMs = Math.max(15000, Math.ceil((buffer.duration + 5) * 1000));
+    this._scheduleIdleSuspend(idleMs);
+
+    const now = this.ctx.currentTime;
+    if (isVoice) {
+      this._stopActiveVoiceSample(false);
+    }
+    if (isBell && this._activeBellVoices.length >= 2) {
+      const oldest = this._activeBellVoices.shift();
+      try {
+        oldest.gain.gain.cancelScheduledValues(now);
+        const cur = Math.max(0.0001, oldest.gain.gain.value || 0.01);
+        oldest.gain.gain.setValueAtTime(cur, now);
+        oldest.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+        oldest.source.stop(now + 0.055);
+      } catch (_) {}
+    }
+
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+
+    const gainNode = this.ctx.createGain();
+    gainNode.gain.setValueAtTime(0.0001, now);
+    gainNode.gain.linearRampToValueAtTime(gain, now + 0.012);
+
+    source.connect(gainNode);
+    gainNode.connect(this.dryBus);
+
+    const handle = { source, gain: gainNode };
+    if (isVoice) this._activeVoiceSample = handle;
+    if (isBell) this._activeBellVoices.push(handle);
+
+    source.onended = () => {
+      if (isVoice && this._activeVoiceSample === handle) this._activeVoiceSample = null;
+      if (isBell) {
+        const idx = this._activeBellVoices.indexOf(handle);
+        if (idx !== -1) this._activeBellVoices.splice(idx, 1);
+      }
+      try {
+        source.disconnect();
+        gainNode.disconnect();
+      } catch (_) {}
+    };
+
+    source.start(now);
+    return true;
+  }
+
+  _tryPlaySample(key, opts = {}) {
+    if (!this.ctx && !this.unlock()) return false;
+    if (!this.ctx || !this.dryBus) return false;
+    const cached = this._sampleBuffers.get(key);
+    if (cached) return this._playSampleBuffer(cached, opts);
+    const requestedAt = Date.now();
+    this.preloadSample(key).then((buf) => {
+      if (buf && !this.isDestroyed && !this.isSuspended && Date.now() - requestedAt < 600) {
+        this._playSampleBuffer(buf, opts);
+      }
+    });
+    return false;
+  }
+
   playBead(materialId) {
     if (this._isMuted()) return;
 
@@ -456,6 +587,8 @@ export class SacredAudioEngine {
 
   playQuarterChime() {
     if (this._isMuted()) return;
+    if (this._tryPlaySample('bell_tap', { gain: 0.78, isBell: true })) return;
+    if (this._sampleLoading.has('bell_tap')) return;
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
     this._ensureContextRunning();
@@ -511,6 +644,8 @@ export class SacredAudioEngine {
 
   playMalaComplete() {
     if (this._isMuted()) return;
+    if (this._tryPlaySample('bell_mala', { gain: 0.88, isBell: true })) return;
+    if (this._sampleLoading.has('bell_mala')) return;
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
     this._ensureContextRunning();
@@ -566,6 +701,8 @@ export class SacredAudioEngine {
 
   playOmChant() {
     if (this._isMuted()) return;
+    if (this._tryPlaySample('om', { gain: 0.88, isVoice: true })) return;
+    if (this._sampleLoading.has('om')) return;
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
     this._ensureContextRunning();
@@ -683,8 +820,8 @@ export class SacredAudioEngine {
   // Continuous 3-Oscillator Sa–Pa–Sa Tanpura Drone (C3, C#3, D3, G2)
   // ---------------------------------------------------------------------------
 
-  setDrone(enabled, shruti = 'C3') {
-    const validShruti = SHRUTI_FREQS[shruti] ? shruti : 'C3';
+  setDrone(enabled, shruti = 'bell_bg') {
+    const validShruti = (shruti === 'bell_bg' || shruti === 'om_bg' || SHRUTI_FREQS[shruti]) ? shruti : 'bell_bg';
     const wantEnabled = Boolean(enabled);
 
     const prevShruti = this.config.droneShruti;
@@ -704,7 +841,13 @@ export class SacredAudioEngine {
 
     if (this._droneNodes) {
       if (prevShruti !== validShruti) {
-        this._retuneDroneNodes(validShruti);
+        const isSampleMode = (k) => k === 'bell_bg' || k === 'om_bg';
+        if (isSampleMode(prevShruti) || isSampleMode(validShruti)) {
+          this._stopDroneNodes(false);
+          this._startDroneNodes(validShruti);
+        } else {
+          this._retuneDroneNodes(validShruti);
+        }
       }
       return;
     }
@@ -715,6 +858,39 @@ export class SacredAudioEngine {
   _startDroneNodes(shruti) {
     if (!this.ctx || !this.dryBus || this._droneNodes) return;
     this._clearIdleSuspend();
+    if (shruti === 'bell_bg' || shruti === 'om_bg') {
+      const reqId = ++this._bgSampleRequestId;
+      this.preloadSample(shruti).then((buf) => {
+        if (
+          !buf || this.isDestroyed || this.isSuspended ||
+          !this.config.droneEnabled || this.config.droneShruti !== shruti ||
+          this._bgSampleRequestId !== reqId || this._droneNodes || !this.ctx || !this.dryBus
+        ) return;
+        this._ensureContextRunning();
+        const now = this.ctx.currentTime;
+        const droneBus = this.ctx.createGain();
+        droneBus.gain.setValueAtTime(0.0001, now);
+        droneBus.gain.exponentialRampToValueAtTime(0.36, now + 1.4);
+
+        // Gentle -4 dB vocal-clarity EQ dip at 1.6 kHz so taps & chants stay clear
+        const clarityEq = this.ctx.createBiquadFilter();
+        clarityEq.type = 'peaking';
+        clarityEq.frequency.setValueAtTime(1600, now);
+        clarityEq.Q.setValueAtTime(0.9, now);
+        clarityEq.gain.setValueAtTime(-4.0, now);
+
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        src.connect(clarityEq);
+        clarityEq.connect(droneBus);
+        droneBus.connect(this.dryBus);
+        src.start(now);
+
+        this._droneNodes = { droneBus, oscs: [src], lfos: [], filters: [clarityEq] };
+      });
+      return;
+    }
     if (this._droneStopTimer !== null) {
       clearTimeout(this._droneStopTimer);
       this._droneStopTimer = null;
@@ -861,8 +1037,9 @@ export class SacredAudioEngine {
     if (this.isDestroyed) return;
     this.isSuspended = true;
     this._clearIdleSuspend();
-    // Cleanly stop drone oscillators on backgrounding
+    this._bgSampleRequestId += 1;
     this._stopDroneNodes(false);
+    this._stopActiveVoiceSample(true);
     // Cleanly stop any in-flight Om voice so foreground resume never replays a stale syllable
     if (this._activeOmVoice) {
       for (const o of this._activeOmVoice.oscs) {
@@ -902,7 +1079,11 @@ export class SacredAudioEngine {
     this.isDestroyed = true;
     this.isSuspended = true;
     this._clearIdleSuspend();
+    this._bgSampleRequestId += 1;
     this._stopDroneNodes(false);
+    this._stopActiveVoiceSample(true);
+    this._sampleBuffers.clear();
+    this._sampleLoading.clear();
 
     if (this._activeOmVoice) {
       for (const o of this._activeOmVoice.oscs) {

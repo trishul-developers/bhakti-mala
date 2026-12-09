@@ -99,7 +99,7 @@ export function createInitialState() {
       soundMode: 'bead',
       volume: 0.75,
       droneEnabled: false,
-      shruti: 'C3',
+      shruti: 'bell_bg',
       hapticsEnabled: true,
       language: 'en',
       script: 'devanagari',

@@ -192,7 +192,7 @@ function syncAudioConfig() {
     volume: Number(getSetting('volume', 0.75)),
     beadMaterial: getSetting('beadMaterial', 'rudraksha'),
     droneEnabled: Boolean(getSetting('droneEnabled', false)),
-    droneShruti: getSetting('shruti', 'C3'),
+    droneShruti: getSetting('shruti', 'bell_bg'),
   });
 }
 
@@ -448,6 +448,7 @@ function handleChant(tapX = null, tapY = null) {
 
   if (soundMode !== 'mute' || droneEnabled) {
     audio?.unlock();
+    audio?.preloadDefaults();
   }
   syncAudioConfig();
 
@@ -565,14 +566,15 @@ function setDroneState(enabled, showFeedback = true) {
   audio?.unlock();
   syncAudioConfig();
 
-  const shruti = getSetting('shruti', 'C3');
+  const shruti = getSetting('shruti', 'bell_bg');
   audio?.setDrone(next, shruti);
 
   const studioToggle = byId('studioDroneToggle');
   if (studioToggle) studioToggle.checked = next;
 
   if (showFeedback) {
-    showToast(next ? `Tanpura drone on (${shruti})` : 'Tanpura drone off');
+    const bgLabel = shruti === 'bell_bg' ? 'Temple bell background' : shruti === 'om_bg' ? 'Om background' : `Tanpura drone (${shruti})`;
+    showToast(next ? `${bgLabel} on` : `${bgLabel} off`);
   }
   updateHud();
 }
@@ -1106,7 +1108,7 @@ function renderStudioSheet() {
   if (droneToggle) droneToggle.checked = Boolean(getSetting('droneEnabled', false));
 
   const shrutiSelect = byId('shrutiSelect');
-  if (shrutiSelect) shrutiSelect.value = getSetting('shruti', 'C3');
+  if (shrutiSelect) shrutiSelect.value = getSetting('shruti', 'bell_bg');
 
   const hapticsToggle = byId('hapticsToggle');
   if (hapticsToggle) hapticsToggle.checked = Boolean(getSetting('hapticsEnabled', true));
@@ -1326,7 +1328,7 @@ function syncRuntimeAfterStateReplace() {
   else touchActivity();
 
   const droneOn = Boolean(getSetting('droneEnabled', false));
-  audio?.setDrone(droneOn, getSetting('shruti', 'C3'));
+  audio?.setDrone(droneOn, getSetting('shruti', 'bell_bg'));
   const studioToggle = byId('studioDroneToggle');
   if (studioToggle) studioToggle.checked = droneOn;
 
