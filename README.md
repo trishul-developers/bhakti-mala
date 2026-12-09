@@ -1,127 +1,84 @@
-# Bhakti Mala (भक्ति माला) — v0.1.4
+# Bhakti Mala
 
-> **Modular Naam Jap Counter, Sacred Sadhana Analytics & Native Android Hardware Enclosure**
+**Zero-permission, 100% offline 108-bead Japa & Naam-Japa Mala counter for Android and PWA.**
 
-Bhakti Mala is a spiritual sadhana tracking application engineered for Hindu mantra japa practices. It pairs a self-contained responsive web application with an Android native WebView enclosure that captures physical hardware volume buttons (`KEYCODE_VOLUME_UP` and `KEYCODE_VOLUME_DOWN`) for eyes-closed meditative counting without requiring screen interaction.
+Built by **Trishul Developers** (`com.trishul.bhaktimala`) with a pure Kotlin native Android WebView shell, zero runtime npm dependencies, zero AndroidX/Capacitor bloat, and zero Android permissions.
 
----
+## Highlights
 
-## Architecture Overview
+- **100% Offline & Zero Permissions:** Declares **0 `<uses-permission>` entries** in `AndroidManifest.xml` (no `INTERNET`, no `VIBRATE`, no storage permissions). Verified automatically in CI on every PR and release.
+- **Tactile 108-Bead Mala Canvas:** Sacred bead styles (Rudraksha, Tulsi, Sphatik, Sandalwood) with Sumeru bead crown and smooth bead-advancement physics.
+- **Eyes-Closed Sadhana Support:**
+  - **Hardware Volume-Key Counting** (`dispatchKeyEvent` intercepts both `ACTION_DOWN` and `ACTION_UP` with 140ms debounce, suppressing the Android volume HUD).
+  - **Dhyana Veil** low-brightness dimming (`screenBrightness = 0.01f`, auto-restored on exit and `onPause()`).
+  - **Keep Screen On** (`FLAG_KEEP_SCREEN_ON`, auto-cleared on `onPause()`).
+  - **Zero-Permission Native Haptics** via `View.performHapticFeedback()` (`bead`, `quarter`, `mala_complete`, `undo`, `light`).
+- **Offline Synthesized Audio:** Web Audio wooden bead clicks, temple bell resonance on mala completion, and optional tanpura drone — zero external audio files or CDNs.
+- **Sadhana Analytics & Sankalpa:** Daily Sankalpa progress, streak tracking (with optional grace day), Muhurta timing breakdown, Purashcharana ETA, custom mantras, and local JSON/CSV export & import via Android Storage Access Framework (SAF).
+- **Android 12+ Splash Screen & Material You:** Edge-to-edge system bar theming, predictive back (`OnBackInvokedCallback`), and adaptive + monochrome launcher icons.
 
-1. **`EventBusModule`**: Decoupled Pub/Sub event broker connecting UI, Counter, Audio, and Analytics modules.
-2. **`NaamCatalogModule`**: Sacred Ishwar Naams (Shri Ram, Radha Krishna, Lord Shiva, Lord Ganesha, Maa Durga, Lord Hanuman) with embedded portraits, Devanagari script, mantras, and dynamic custom Naam additions.
-3. **`StorageModule`**: Resilient `localStorage` persistence engine maintaining a 30-day historical Sadhana ledger and per-Naam lifetime counters.
-4. **`AudioHapticsModule`**: Web Audio API acoustics synthesizer featuring:
-   - Pure-sine additive Om harmonic drone (अ → उ → म्) & 136.1 Hz Kansya singing bowl resonance.
-   - Tactile Rudraksha bead clicks.
-   - Temple ghanti chimes & 108-bead Mala completion bells.
-5. **`AnalyticsModule`**: Interactive Chart.js visual analytics:
-   - Daily Jap & Mala trends vs. Sankalpa target line.
-   - Deity distribution doughnut.
-   - Vedic Muhurta polar distribution (Brahma Muhurta, Pratah, Madhyahna, Sandhya, Ratri).
-   - Weekday sadhana bar chart & 28-day consistency heatmap.
-   - 1-Lakh (100,000 count) Purashcharana completion projector.
-6. **`AndroidEnclosureBridge (`MainActivity.kt`)`**: Native Android WebView enclosure intercepting `KEYCODE_VOLUME_UP` (+1 Naam Jap) and `KEYCODE_VOLUME_DOWN` (undo -1) directly into JavaScript `window.triggerHardwareButton()`.
-
----
-
-## Directory Structure
+## Repository Architecture
 
 ```text
-bhakti_mala/
-├── .github/
-│   └── workflows/
-│       └── release.yml          # GitHub Actions CI for signed APK release & web bundle
-├── android-enclosure/           # Native Android Gradle project (compileSdk 35)
-│   ├── app/
-│   │   ├── src/main/java/com/smaranaam/app/MainActivity.kt
-│   │   ├── src/main/AndroidManifest.xml
-│   │   ├── build.gradle.kts
-│   │   └── proguard-rules.pro
-│   ├── build.gradle.kts
-│   ├── settings.gradle.kts
-│   ├── gradle.properties
-│   ├── version.properties
-│   └── gradlew / gradlew.bat
-├── bhakti-mala-android/         # Primary v0.1.2 Web application & assets
-│   ├── index.html
-│   └── js/modules/audio-haptics.js
-├── web/                         # Mirrored web assets
-├── .gitignore
-└── README.md
+bhakti-mala/
+├── android/                     # Pure Kotlin Activity + hardened offline WebView shell (AGP 8.13.2, Gradle 8.13, SDK 36)
+│   └── app/src/main/
+│       ├── AndroidManifest.xml  # 0 permissions, allowBackup=false, usesCleartextTraffic=false
+│       ├── java/com/trishul/bhaktimala/MainActivity.kt
+│       └── res/                 # Adaptive/monochrome vectors, Android 12+ splash themes, data_extraction_rules.xml
+├── www/                         # Modular zero-dependency web app & PWA (synced into Android assets at build time)
+├── scripts/
+│   ├── generate-icons.mjs       # Pure Node (node:zlib) 4x supersampled PNG icon generator
+│   ├── set-version.mjs          # Atomic SemVer bumper across package.json & www/sw.js
+│   ├── verify-offline.mjs       # Static audit: 0 external URLs, 0 permissions, 0 hardcoded dates
+│   └── sync-phonepe-metadata.mjs# PhonePe Indus Appstore metadata validator & sync script
+├── store-assets/
+│   └── phonepe-metadata.json    # 12-language (English + 11 Indian languages) store metadata
+├── tests/
+│   └── state-analytics.test.mjs # Node built-in test runner suite
+└── docs/ci-workflows/
+    ├── verify.yml               # PR & main CI template: offline audit, unit tests, debug APK
+    └── release.yml              # Tag v* release template: signed APK & PhonePe metadata
 ```
 
----
+## Development & Build Commands
 
-## Building Locally
+Requires **Node.js 18+** (CI uses Node 22) and **JDK 17 + Android SDK 36** for Android builds.
 
-### Prerequisites
-- JDK 17 or JDK 21 (`JAVA_HOME` set)
-- Android SDK (`ANDROID_HOME` set with platforms `android-35` and build-tools `35.0.0`)
-
-### Debug Build
 ```bash
-cd android-enclosure
-./gradlew assembleDebug
-```
-The debug APK is generated at `android-enclosure/app/build/outputs/apk/debug/app-debug.apk`.
+# Run offline, zero-permission, and hardcoded-date static audit
+npm run verify-offline
 
-### Signed Release Build
-Set the environment variables:
-```bash
-export ANDROID_KEYSTORE_PATH="/path/to/keystore.jks"
-export ANDROID_KEYSTORE_PASSWORD="your-store-password"
-export ANDROID_KEY_ALIAS="your-key-alias"
-export ANDROID_KEY_PASSWORD="your-key-password"
+# Run unit tests (zero npm dependencies)
+npm test
 
-cd android-enclosure
-./gradlew assembleRelease
-```
-The signed and R8-optimized release APK is generated at `android-enclosure/app/build/outputs/apk/release/app-release.apk`.
+# Generate 4x supersampled PNG icons for PWA, store, and Android mipmaps
+npm run generate-icons
 
-### Generating Production Keystore & Updating GitHub Secrets
+# Validate PhonePe Appstore metadata (12 languages)
+node scripts/sync-phonepe-metadata.mjs --validate-only
 
-When you are ready to configure your official production signing keys for GitHub CI:
+# Bump SemVer across package.json and www/sw.js
+npm run set-version -- 1.0.1
 
-#### 1. Generate Keystore Locally
-```bash
-keytool -genkeypair -v \
-  -keystore bhakti-mala-production.jks \
-  -alias bhakti-mala \
-  -keyalg RSA \
-  -keysize 2048 \
-  -validity 10000
+# Install CI workflow templates into .github/workflows/
+mkdir -p .github/workflows && cp docs/ci-workflows/*.yml .github/workflows/
+
+# Build Android Debug APK (auto-generates launcher PNGs if missing)
+cd android && gradle assembleDebug
 ```
 
-#### 2. Encode Keystore to Base64
-* **PowerShell**:
-  ```powershell
-  $bytes = [System.IO.File]::ReadAllBytes("path\to\bhakti-mala-production.jks")
-  $base64 = [System.Convert]::ToBase64String($bytes)
-  ```
-* **Bash / macOS / Linux**:
-  ```bash
-  base64 -w 0 bhakti-mala-production.jks > keystore_base64.txt
-  ```
+## Release Signing
 
-#### 3. Update GitHub Repository Secrets
-Set the secrets via GitHub CLI or the GitHub Web UI (**Settings → Secrets and variables → Actions**):
-```bash
-# Using GitHub CLI:
-gh secret set ANDROID_KEYSTORE_BASE64 -R trishul-developers/bhakti-mala --body "$base64"
-gh secret set ANDROID_KEYSTORE_PASSWORD -R trishul-developers/bhakti-mala --body "your-keystore-password"
-gh secret set ANDROID_KEY_ALIAS -R trishul-developers/bhakti-mala --body "bhakti-mala"
-gh secret set ANDROID_KEY_PASSWORD -R trishul-developers/bhakti-mala --body "your-key-password"
-```
+Release builds read signing credentials from environment variables (falling back cleanly to unsigned/debug when unset):
 
----
+- `ANDROID_KEYSTORE_PATH`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
 
-## Automated CI/CD & GitHub Releases
+Tagging `vX.Y.Z` (matching `package.json`) triggers `.github/workflows/release.yml`, which verifies `zipalign`, `apksigner`, `jarsigner`, and zero permissions on both APK and AAB before publishing a GitHub Release with `SHA256SUMS.txt`.
 
-Pushes with tags matching `v*` (e.g. `v0.1.4`) trigger the release workflow in `.github/workflows/release.yml`:
-1. Validates that the git tag matches `android-enclosure/version.properties`.
-2. Decodes the release keystore from repository secrets (`ANDROID_KEYSTORE_BASE64`).
-3. Compiles, optimizes (R8), and signs both the standalone release APK (`assembleRelease`) and Google Play App Bundle (`bundleRelease`).
-4. Verifies the APK signature with Android SDK `apksigner`.
-5. Packages web assets into a release `.zip`.
-6. Publishes a GitHub Release with attached `.apk`, `.aab`, and `.zip` web package.
+## Privacy & License
+
+See [PRIVACY.md](PRIVACY.md) for our zero-data-collection guarantee. Licensed under the MIT License.

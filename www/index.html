@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dhyana">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark light">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Bhakti Mala — Sacred offline-first Japa Mala counter with tactile beads, Vedic Muhurta analytics, and Dhyana AMOLED veil.">
+  <title>Bhakti Mala</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Chrome-Free Mantra Pill -->
+    <header class="top-bar">
+      <button id="btnOpenMantras" class="mantra-pill" type="button" aria-haspopup="dialog" aria-controls="sheetMantras">
+        <div class="mantra-pill-main">
+          <span id="activeMantraText" class="mantra-primary">श्री राम जय राम जय जय राम</span>
+          <span id="activeMantraSub" class="mantra-sub">Śrī Rāma Jaya Rāma Jaya Jaya Rāma</span>
+        </div>
+        <div class="mantra-pill-meta">
+          <span id="sessionMalaBadge" class="mala-badge">Mala 0 · 0/108</span>
+          <svg class="icon-chevron" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="sankalpa-mini-track" aria-hidden="true">
+          <div id="topSankalpaBar" class="sankalpa-mini-fill" style="width: 0%"></div>
+        </div>
+      </button>
+    </header>
+
+    <!-- Full-Bleed Interactive Mala Stage -->
+    <main class="japa-stage">
+      <canvas id="malaCanvas" class="mala-canvas" aria-label="Interactive Japa Mala"></canvas>
+
+      <!-- Unobtrusive Tabular Counter Overlay -->
+      <section class="counter-overlay" aria-live="polite">
+        <div class="counter-readout">
+          <span id="beadCountDisplay" class="bead-count">0</span>
+          <span class="bead-divider">/</span>
+          <span id="beadTargetDisplay" class="bead-target">108</span>
+        </div>
+        <div id="sessionPaceDisplay" class="session-pace" data-i18n="tap_to_chant">Tap or glide bead</div>
+      </section>
+
+      <!-- Compact Floating Quick Actions -->
+      <div class="quick-actions" role="toolbar" aria-label="Japa quick actions">
+        <button id="btnUndo" class="quick-btn" type="button" data-i18n-aria="action_undo" title="Undo">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 14L4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span data-i18n="action_undo">Undo</span>
+        </button>
+
+        <button id="btnInstantMala" class="quick-btn" type="button" data-i18n-aria="action_instant_mala" title="+1 Mala">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.6 2.6"/>
+            <path d="M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span data-i18n="action_instant_mala">+1 Mala</span>
+        </button>
+
+        <button id="btnAutoChant" class="quick-btn" type="button" aria-pressed="false" data-i18n-aria="action_auto_chant" title="Auto Chant">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="8,5 19,12 8,19" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+          <span data-i18n="action_auto_chant">Auto</span>
+        </button>
+
+        <button id="btnDroneToggle" class="quick-btn" type="button" aria-pressed="false" data-i18n-aria="action_drone" title="Tanpura Drone">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 12c2-4 4-4 6 0s4 4 6 0 4-4 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.5"/>
+          </svg>
+          <span data-i18n="action_drone">Drone</span>
+        </button>
+
+        <button id="btnResetBead" class="quick-btn" type="button" data-i18n-aria="action_reset_bead" title="Reset Bead">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M3 3v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span data-i18n="action_reset_bead">Reset</span>
+        </button>
+      </div>
+    </main>
+
+    <!-- Bottom Material 3 Utility Dock -->
+    <nav class="utility-dock" aria-label="Primary navigation">
+      <button id="btnOpenAnalytics" class="dock-btn" type="button" aria-haspopup="dialog" aria-controls="sheetAnalytics">
+        <span class="dock-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 19V11M12 19V5M19 19v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="dock-label" data-i18n="dock_sadhana">Sadhana</span>
+      </button>
+
+      <button id="btnOpenStudio" class="dock-btn" type="button" aria-haspopup="dialog" aria-controls="sheetStudio">
+        <span class="dock-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="5.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="18" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="15.8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="8.2" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="6" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          </svg>
+        </span>
+        <span class="dock-label" data-i18n="dock_studio">Studio</span>
+      </button>
+
+      <button id="btnEnterDhyana" class="dock-btn" type="button" aria-controls="dhyanaVeil">
+        <span class="dock-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="dock-label" data-i18n="dock_dhyana">Dhyana</span>
+      </button>
+
+      <button id="btnOpenSettings" class="dock-btn" type="button" aria-haspopup="dialog" aria-controls="sheetSettings">
+        <span class="dock-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.9"/>
+            <path d="M12 2.8v2.4M12 18.8v2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2.8 12h2.4M18.8 12h2.4M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="dock-label" data-i18n="dock_settings">Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Dhyana True-AMOLED Veil Overlay -->
+  <div id="dhyanaVeil" class="dhyana-veil" role="region" aria-label="Dhyana Veil Mode" hidden>
+    <div id="dhyanaRippleContainer" class="dhyana-ripples" aria-hidden="true"></div>
+    <div class="dhyana-center">
+      <div id="dhyanaCount" class="dhyana-count">0 / 108</div>
+      <div id="dhyanaMalaCount" class="dhyana-mala-count">Mala 0</div>
+    </div>
+    <div class="dhyana-exit-wrap">
+      <button id="dhyanaExitBtn" class="dhyana-exit-btn" type="button" data-i18n-aria="dhyana_exit_aria" aria-label="Hold to exit Dhyana">
+        <svg class="dhyana-exit-svg" viewBox="0 0 64 64" aria-hidden="true">
+          <circle class="dhyana-ring-track" cx="32" cy="32" r="28" fill="none" stroke-width="3"/>
+          <circle id="dhyanaExitRing" class="dhyana-ring-progress" cx="32" cy="32" r="28" fill="none" stroke-width="3" stroke-dasharray="175.93" stroke-dashoffset="175.93"/>
+        </svg>
+        <svg class="dhyana-exit-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 6L6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <span class="dhyana-exit-hint" data-i18n="dhyana_hold_exit">Hold to exit Dhyana</span>
+    </div>
+  </div>
+
+  <!-- Shared Modal Sheet Backdrop -->
+  <div id="sheetBackdrop" class="sheet-backdrop" hidden></div>
+
+  <!-- Sheet 1: Sacred Mantras -->
+  <section id="sheetMantras" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetMantrasTitle" hidden>
+    <div class="sheet-handle-bar" aria-hidden="true"><span class="sheet-handle"></span></div>
+    <div class="sheet-header">
+      <h2 id="sheetMantrasTitle" data-i18n="sheet_mantras_title">Sacred Mantras</h2>
+      <button class="sheet-close-btn" type="button" data-close-sheet data-i18n-aria="close_label" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="search-field">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path d="M20 20l-3.6-3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <input id="mantraSearch" type="search" autocomplete="off" data-i18n-placeholder="search_mantras_placeholder" placeholder="Search mantras or deities…">
+      </div>
+
+      <div id="deityChips" class="chip-row" role="tablist" aria-label="Filter by deity"></div>
+
+      <div id="mantraList" class="mantra-list"></div>
+
+      <details class="custom-mantra-accordion">
+        <summary class="accordion-summary">
+          <span>+ <span data-i18n="custom_mantra_heading">Custom Mantra</span></span>
+        </summary>
+        <form id="customMantraForm" class="sheet-form">
+          <input id="customMantraId" type="hidden" value="">
+          <label class="field">
+            <span data-i18n="custom_mantra_devanagari">Mantra Text (Primary / Devanagari)</span>
+            <input id="customMantraDevanagari" type="text" required placeholder="ॐ नमः शिवाय">
+          </label>
+          <label class="field">
+            <span data-i18n="custom_mantra_iast">Transliteration (IAST / Latin)</span>
+            <input id="customMantraIast" type="text" placeholder="Oṁ Namaḥ Śivāya">
+          </label>
+          <div class="field-row">
+            <label class="field">
+              <span data-i18n="custom_mantra_deity">Deity / Tradition</span>
+              <input id="customMantraDeity" type="text" placeholder="Ishta Devata">
+            </label>
+            <label class="field">
+              <span data-i18n="custom_mantra_bead">Recommended Bead</span>
+              <select id="customMantraBead">
+                <option value="rudraksha">Rudraksha</option>
+                <option value="tulsi">Tulsi</option>
+                <option value="chandan">Chandan</option>
+                <option value="sphatik">Sphatik</option>
+                <option value="kamal_gatta">Kamal Gatta</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span data-i18n="custom_mantra_meaning">Meaning or Intention</span>
+            <textarea id="customMantraMeaning" rows="2" placeholder="Personal sankalpa or meaning…"></textarea>
+          </label>
+          <div class="form-actions">
+            <button id="btnCancelCustomMantra" class="btn btn-secondary" type="button" data-i18n="btn_cancel">Cancel</button>
+            <button class="btn btn-primary" type="submit" data-i18n="btn_save_mantra">Save Mantra</button>
+          </div>
+        </form>
+      </details>
+    </div>
+  </section>
+
+  <!-- Sheet 2: Bead & Theme Studio -->
+  <section id="sheetStudio" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetStudioTitle" hidden>
+    <div class="sheet-handle-bar" aria-hidden="true"><span class="sheet-handle"></span></div>
+    <div class="sheet-header">
+      <h2 id="sheetStudioTitle" data-i18n="sheet_studio_title">Bead &amp; Sacred Studio</h2>
+      <button class="sheet-close-btn" type="button" data-close-sheet data-i18n-aria="close_label" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="studio-section">
+        <h3 class="section-label" data-i18n="section_bead_material">Bead Material</h3>
+        <div id="beadMaterialGrid" class="card-grid bead-grid"></div>
+      </div>
+
+      <div class="studio-section">
+        <h3 class="section-label" data-i18n="section_sacred_theme">Sacred Theme</h3>
+        <div id="themeGrid" class="card-grid theme-grid"></div>
+      </div>
+
+      <div class="studio-section">
+        <h3 class="section-label" data-i18n="section_strand_layout">Strand Layout</h3>
+        <div class="segmented-row">
+          <button id="layoutArc" class="seg-btn is-active" type="button" data-layout="arc" data-i18n="layout_arc">Curved Arc</button>
+          <button id="layoutVertical" class="seg-btn" type="button" data-layout="vertical" data-i18n="layout_vertical">Vertical Strand</button>
+        </div>
+      </div>
+
+      <div class="studio-section">
+        <h3 class="section-label" data-i18n="section_mala_length">Beads per Mala</h3>
+        <div class="segmented-row">
+          <button class="seg-btn" type="button" data-mala-length="27">27</button>
+          <button class="seg-btn" type="button" data-mala-length="54">54</button>
+          <button class="seg-btn is-active" type="button" data-mala-length="108">108</button>
+        </div>
+      </div>
+
+      <div class="studio-section">
+        <h3 class="section-label" data-i18n="section_sound_mode">Bead Sound</h3>
+        <div class="segmented-row four-col">
+          <button class="seg-btn is-active" type="button" data-sound-mode="bead" data-i18n="sound_bead">Wood Click</button>
+          <button class="seg-btn" type="button" data-sound-mode="om" data-i18n="sound_om">Om Chime</button>
+          <button class="seg-btn" type="button" data-sound-mode="bell" data-i18n="sound_bell">Temple Bell</button>
+          <button class="seg-btn" type="button" data-sound-mode="mute" data-i18n="sound_mute">Silent</button>
+        </div>
+      </div>
+
+      <div class="studio-section">
+        <label class="slider-row">
+          <span data-i18n="label_volume">Sound Volume</span>
+          <input id="volumeSlider" type="range" min="0" max="1" step="0.05" value="0.75">
+        </label>
+      </div>
+
+      <div class="studio-section settings-list">
+        <label class="toggle-row">
+          <span data-i18n="label_tanpura_drone">Tanpura Drone</span>
+          <input id="studioDroneToggle" class="m3-switch" type="checkbox">
+        </label>
+        <label class="select-row">
+          <span data-i18n="label_shruti">Shruti Pitch</span>
+          <select id="shrutiSelect">
+            <option value="C3">C3 (Safed 1)</option>
+            <option value="C#3">C#3 (Kali 1)</option>
+            <option value="D3">D3 (Safed 2)</option>
+            <option value="G2">G2 (Mandra Pa)</option>
+          </select>
+        </label>
+        <label class="toggle-row">
+          <span data-i18n="label_haptics">Tactile Haptics</span>
+          <input id="hapticsToggle" class="m3-switch" type="checkbox" checked>
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <!-- Sheet 3: Sadhana Analytics -->
+  <section id="sheetAnalytics" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetAnalyticsTitle" hidden>
+    <div class="sheet-handle-bar" aria-hidden="true"><span class="sheet-handle"></span></div>
+    <div class="sheet-header">
+      <h2 id="sheetAnalyticsTitle" data-i18n="sheet_analytics_title">Sadhana Analytics</h2>
+      <button class="sheet-close-btn" type="button" data-close-sheet data-i18n-aria="close_label" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <!-- Daily Sankalpa Ring & Stepper -->
+      <div class="sankalpa-card">
+        <div class="sankalpa-ring-wrap">
+          <svg id="sankalpaRingSvg" class="sankalpa-ring" viewBox="0 0 120 120" aria-label="Daily Sankalpa progress">
+            <circle class="ring-bg" cx="60" cy="60" r="50" fill="none" stroke-width="10"/>
+            <circle class="ring-fg" cx="60" cy="60" r="50" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
+            <text class="ring-text" x="60" y="64" text-anchor="middle">0%</text>
+          </svg>
+        </div>
+        <div class="sankalpa-controls">
+          <h3 class="section-label" data-i18n="section_daily_sankalpa">Daily Sankalpa</h3>
+          <div class="stepper">
+            <button id="sankalpaMinus" class="stepper-btn" type="button" aria-label="Decrease daily goal">−</button>
+            <span id="sankalpaValue" class="stepper-val">1</span>
+            <button id="sankalpaPlus" class="stepper-btn" type="button" aria-label="Increase daily goal">+</button>
+          </div>
+          <span class="stepper-unit" data-i18n="sankalpa_goal_unit">malas / day</span>
+        </div>
+      </div>
+
+      <!-- KPI Grid -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span id="kpiTodayMalas" class="kpi-val">0</span>
+          <span class="kpi-lbl" data-i18n="kpi_today_malas">Today Malas</span>
+        </div>
+        <div class="kpi-card">
+          <span id="kpiStreak" class="kpi-val">0</span>
+          <span class="kpi-lbl" data-i18n="kpi_streak">Day Streak</span>
+        </div>
+        <div class="kpi-card">
+          <span id="kpiLifetimeMalas" class="kpi-val">0</span>
+          <span class="kpi-lbl" data-i18n="kpi_lifetime_malas">Lifetime Malas</span>
+        </div>
+        <div class="kpi-card">
+          <span id="kpiLifetimeJaps" class="kpi-val">0</span>
+          <span class="kpi-lbl" data-i18n="kpi_lifetime_japs">Lifetime Japs</span>
+        </div>
+      </div>
+
+      <!-- Daily Bar Chart -->
+      <div class="analytics-card">
+        <div class="card-head-row">
+          <h3 class="section-label" data-i18n="section_daily_chart">Daily Practice</h3>
+          <div class="period-pills">
+            <button class="pill-btn is-active" type="button" data-period="7" data-i18n="period_7d">7 Days</button>
+            <button class="pill-btn" type="button" data-period="14" data-i18n="period_14d">14 Days</button>
+            <button class="pill-btn" type="button" data-period="30" data-i18n="period_30d">30 Days</button>
+          </div>
+        </div>
+        <div class="chart-box">
+          <canvas id="dailyBarCanvas" width="320" height="170"></canvas>
+        </div>
+      </div>
+
+      <!-- 28-Day Consistency Heatmap -->
+      <div class="analytics-card">
+        <h3 class="section-label" data-i18n="section_heatmap">28-Day Consistency</h3>
+        <div id="heatmapGrid" class="heatmap-grid"></div>
+      </div>
+
+      <!-- Mantra Breakdown -->
+      <div class="analytics-card">
+        <h3 class="section-label" data-i18n="section_mantra_breakdown">Mantra Breakdown</h3>
+        <div id="mantraBreakdown" class="breakdown-list"></div>
+      </div>
+
+      <!-- Vedic Muhurta Breakdown -->
+      <div class="analytics-card">
+        <h3 class="section-label" data-i18n="section_muhurta_breakdown">Vedic Muhurta</h3>
+        <div id="muhurtaBreakdown" class="breakdown-list"></div>
+      </div>
+
+      <!-- Purashcharana 1-Lakh ETA -->
+      <div class="analytics-card">
+        <h3 class="section-label" data-i18n="section_purashcharana">Purashcharana (1 Lakh ETA)</h3>
+        <div id="purashcharanaList" class="breakdown-list"></div>
+      </div>
+
+      <!-- Manual Physical Mala Log -->
+      <div class="analytics-card">
+        <h3 class="section-label" data-i18n="section_manual_log">Log Physical Mala</h3>
+        <form id="manualLogForm" class="sheet-form">
+          <div class="field-row">
+            <label class="field">
+              <span data-i18n="label_date">Date</span>
+              <input id="manualLogDate" type="date" required>
+            </label>
+            <label class="field">
+              <span data-i18n="label_muhurta">Muhurta</span>
+              <select id="manualLogMuhurta">
+                <option value="brahma" data-i18n="muhurta_brahma">Brahma (04–06)</option>
+                <option value="pratah" data-i18n="muhurta_pratah">Pratah (06–10)</option>
+                <option value="madhyahna" data-i18n="muhurta_madhyahna">Madhyahna (10–16)</option>
+                <option value="sayahna" data-i18n="muhurta_sayahna">Sayahna (16–20)</option>
+                <option value="nishitha" data-i18n="muhurta_nishitha">Nishitha (20–04)</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span data-i18n="label_mantra">Mantra</span>
+            <select id="manualLogMantra"></select>
+          </label>
+          <div class="field-row">
+            <label class="field">
+              <span data-i18n="label_malas">Malas</span>
+              <input id="manualLogMalas" type="number" min="0" max="999" value="1">
+            </label>
+            <label class="field">
+              <span data-i18n="label_extra_beads">Extra Beads</span>
+              <input id="manualLogExtra" type="number" min="0" max="107" value="0">
+            </label>
+          </div>
+          <button class="btn btn-primary btn-full" type="submit" data-i18n="btn_log_sadhana">Log Practice</button>
+        </form>
+      </div>
+
+      <!-- Offline Backup -->
+      <div class="analytics-card">
+        <h3 class="section-label" data-i18n="section_offline_backup">Offline Backup</h3>
+        <div class="backup-actions">
+          <button id="btnExportJson" class="btn btn-secondary" type="button" data-i18n="btn_export_json">Export JSON</button>
+          <button id="btnImportJson" class="btn btn-secondary" type="button" data-i18n="btn_import_json">Import JSON</button>
+          <button id="btnExportCsv" class="btn btn-secondary" type="button" data-i18n="btn_export_csv">Export CSV</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Sheet 4: Settings -->
+  <section id="sheetSettings" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetSettingsTitle" hidden>
+    <div class="sheet-handle-bar" aria-hidden="true"><span class="sheet-handle"></span></div>
+    <div class="sheet-header">
+      <h2 id="sheetSettingsTitle" data-i18n="sheet_settings_title">Settings</h2>
+      <button class="sheet-close-btn" type="button" data-close-sheet data-i18n-aria="close_label" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="settings-list">
+        <label class="select-row">
+          <span data-i18n="label_language">App Language</span>
+          <select id="langSelect">
+            <option value="en">English</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+            <option value="sa">संस्कृतम् (Sanskrit)</option>
+            <option value="kn">ಕನ್ನಡ (Kannada)</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+            <option value="te">తెలుగు (Telugu)</option>
+            <option value="mr">मराठी (Marathi)</option>
+            <option value="gu">ગુજરાતી (Gujarati)</option>
+            <option value="bn">বাংলা (Bengali)</option>
+            <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+            <option value="ml">മലയാളം (Malayalam)</option>
+          </select>
+        </label>
+
+        <label class="select-row">
+          <span data-i18n="label_script">Mantra Script</span>
+          <select id="scriptSelect">
+            <option value="devanagari" data-i18n="script_devanagari">Devanagari (देवनागरी)</option>
+            <option value="iast" data-i18n="script_iast">IAST Transliteration</option>
+            <option value="kannada" data-i18n="script_kannada">Kannada (ಕನ್ನಡ)</option>
+            <option value="tamil" data-i18n="script_tamil">Tamil (தமிழ்)</option>
+            <option value="telugu" data-i18n="script_telugu">Telugu (తెలుగు)</option>
+          </select>
+        </label>
+
+        <label class="select-row">
+          <span data-i18n="label_volume_keys">Hardware Volume Keys</span>
+          <select id="volumeKeyModeSelect">
+            <option value="both_plus" data-i18n="vol_both_plus">Volume Up &amp; Down = +1 Bead</option>
+            <option value="up_plus_down_undo" data-i18n="vol_up_plus_down_undo">Up = +1 Bead, Down = Undo</option>
+            <option value="off" data-i18n="vol_off">Disabled</option>
+          </select>
+        </label>
+
+        <label class="toggle-row">
+          <span data-i18n="label_keep_screen_on">Keep Screen On During Japa</span>
+          <input id="keepScreenOnToggle" class="m3-switch" type="checkbox" checked>
+        </label>
+
+        <label class="slider-row">
+          <span data-i18n="label_debounce">Min Tap Debounce (ms)</span>
+          <input id="debounceSlider" type="range" min="0" max="500" step="20" value="120">
+        </label>
+
+        <label class="slider-row">
+          <span data-i18n="label_auto_chant_bpm">Auto-Chant Pace (BPM)</span>
+          <input id="autoChantBpmSlider" type="range" min="15" max="120" step="1" value="40">
+        </label>
+
+        <label class="toggle-row">
+          <span data-i18n="label_grace_day">Compassionate 1-Day Streak Grace</span>
+          <input id="graceDayToggle" class="m3-switch" type="checkbox" checked>
+        </label>
+      </div>
+
+      <div class="danger-zone">
+        <button id="btnResetAllData" class="btn btn-danger btn-full" type="button" data-i18n="btn_reset_all_data">Reset All Data</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Confirmation Modal -->
+  <div id="confirmModal" class="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage" hidden>
+    <div class="confirm-card">
+      <h3 id="confirmTitle" data-i18n="confirm_reset_title">Reset All Sadhana Data?</h3>
+      <p id="confirmMessage" data-i18n="confirm_reset_message">This permanently clears your local mala history, custom mantras, and preferences.</p>
+      <div class="confirm-actions">
+        <button id="confirmCancel" class="btn btn-secondary" type="button" data-i18n="btn_cancel">Cancel</button>
+        <button id="confirmOk" class="btn btn-danger" type="button" data-i18n="btn_confirm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
