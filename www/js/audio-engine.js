@@ -139,8 +139,44 @@ export class SacredAudioEngine {
     // Active Om voice reference for gentle voice-stealing on rapid taps
     this._activeOmVoice = null;
 
+    // 15s idle AudioContext auto-suspend timer (releases Android Audio HAL when quiet)
+    this._idleSuspendTimer = null;
+
     this.isSuspended = false;
     this.isDestroyed = false;
+  }
+
+  _clearIdleSuspend() {
+    if (this._idleSuspendTimer !== null) {
+      clearTimeout(this._idleSuspendTimer);
+      this._idleSuspendTimer = null;
+    }
+  }
+
+  _scheduleIdleSuspend(delayMs = 15000) {
+    this._clearIdleSuspend();
+    if (this.isDestroyed || this.config.droneEnabled || this._droneNodes) return;
+    this._idleSuspendTimer = setTimeout(() => {
+      this._idleSuspendTimer = null;
+      if (
+        !this.isDestroyed &&
+        !this.config.droneEnabled &&
+        !this._droneNodes &&
+        this.ctx &&
+        this.ctx.state === 'running' &&
+        typeof this.ctx.suspend === 'function'
+      ) {
+        const p = this.ctx.suspend();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    }, delayMs);
+  }
+
+  _ensureContextRunning() {
+    if (this.ctx && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+      const p = this.ctx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -302,13 +338,10 @@ export class SacredAudioEngine {
   }
 
   _playBeadClickInternal(materialId) {
-
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
-    if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
-      const p = this.ctx.resume();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    }
+    this._ensureContextRunning();
+    this._scheduleIdleSuspend(15000);
 
     const mat = BEAD_ACOUSTIC_PROFILES[materialId]
       ? materialId
@@ -425,6 +458,8 @@ export class SacredAudioEngine {
     if (this._isMuted()) return;
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
+    this._ensureContextRunning();
+    this._scheduleIdleSuspend(15000);
 
     const now = this.ctx.currentTime;
     const decay = 0.9;
@@ -478,6 +513,8 @@ export class SacredAudioEngine {
     if (this._isMuted()) return;
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
+    this._ensureContextRunning();
+    this._scheduleIdleSuspend(15000);
 
     const now = this.ctx.currentTime;
     const totalDur = 3.8;
@@ -531,6 +568,8 @@ export class SacredAudioEngine {
     if (this._isMuted()) return;
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
+    this._ensureContextRunning();
+    this._scheduleIdleSuspend(15000);
 
     const now = this.ctx.currentTime;
 
@@ -675,6 +714,7 @@ export class SacredAudioEngine {
 
   _startDroneNodes(shruti) {
     if (!this.ctx || !this.dryBus || this._droneNodes) return;
+    this._clearIdleSuspend();
     if (this._droneStopTimer !== null) {
       clearTimeout(this._droneStopTimer);
       this._droneStopTimer = null;
@@ -820,8 +860,21 @@ export class SacredAudioEngine {
   suspend() {
     if (this.isDestroyed) return;
     this.isSuspended = true;
+    this._clearIdleSuspend();
     // Cleanly stop drone oscillators on backgrounding
     this._stopDroneNodes(false);
+    // Cleanly stop any in-flight Om voice so foreground resume never replays a stale syllable
+    if (this._activeOmVoice) {
+      for (const o of this._activeOmVoice.oscs) {
+        try {
+          o.stop();
+        } catch (_) {}
+      }
+      try {
+        this._activeOmVoice.env.disconnect();
+      } catch (_) {}
+      this._activeOmVoice = null;
+    }
     if (this.ctx && typeof this.ctx.suspend === 'function' && this.ctx.state !== 'closed') {
       const p = this.ctx.suspend();
       if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -831,12 +884,16 @@ export class SacredAudioEngine {
   resume() {
     if (this.isDestroyed) return;
     this.isSuspended = false;
-    if (this.ctx && typeof this.ctx.resume === 'function' && this.ctx.state === 'suspended') {
-      const p = this.ctx.resume();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    }
-    if (this.config.droneEnabled && this.ctx && !this._droneNodes) {
-      this._startDroneNodes(this.config.droneShruti);
+    // Only wake the AudioContext on foreground resume if the continuous drone is active;
+    // otherwise stay suspended until the next sound play calls unlock() / _ensureContextRunning().
+    if (this.config.droneEnabled) {
+      if (this.ctx && typeof this.ctx.resume === 'function' && this.ctx.state === 'suspended') {
+        const p = this.ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+      if (this.ctx && !this._droneNodes) {
+        this._startDroneNodes(this.config.droneShruti);
+      }
     }
   }
 
@@ -844,6 +901,7 @@ export class SacredAudioEngine {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
     this.isSuspended = true;
+    this._clearIdleSuspend();
     this._stopDroneNodes(false);
 
     if (this._activeOmVoice) {

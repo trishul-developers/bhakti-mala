@@ -18,6 +18,8 @@ import {
   deleteCustomMantra,
   STORAGE_KEY,
   loadState,
+  scheduleSaveState,
+  flushSaveState,
   exportStateJson,
   importStateJson,
   resetAllData,
@@ -414,4 +416,46 @@ test('edge cases: deleting active custom mantra & MAX_UNDO_STACK eviction', () =
   // Record 75 chants (> MAX_UNDO_STACK of 60) and verify stack caps at 60
   for (let i = 0; i < 75; i++) recordChant(s, 1);
   assert.equal(s.undoStack.length, 60);
+  flushSaveState(s);
+});
+
+test('storage I/O: scheduleSaveState debounces rapid calls, flushSaveState writes immediately, and mala completion flushes synchronously', async () => {
+  let setItemCount = 0;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { setItemCount += 1; store.set(k, String(v)); },
+    removeItem(k) { store.delete(k); },
+    clear() { store.clear(); },
+  };
+
+  const s = createInitialState();
+  s.settings.malaLength = 27;
+
+  // 1. Rapid scheduleSaveState calls coalesce into a single write after delay
+  scheduleSaveState(s, 40);
+  scheduleSaveState(s, 40);
+  scheduleSaveState(s, 40);
+  assert.equal(setItemCount, 0, 'Debounced saves must not write synchronously');
+
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  assert.equal(setItemCount, 1, 'Rapid debounced saves should coalesce into 1 write');
+
+  // 2. flushSaveState cancels pending timer and writes immediately
+  s.currentBead = 5;
+  scheduleSaveState(s, 500);
+  assert.equal(setItemCount, 1);
+  flushSaveState(s);
+  assert.equal(setItemCount, 2, 'flushSaveState must persist immediately');
+  assert.equal(JSON.parse(store.get(STORAGE_KEY)).currentBead, 5);
+
+  // 3. Normal recordChant defers write; completing a mala flushes synchronously
+  const s2 = createInitialState();
+  s2.settings.malaLength = 27;
+  setItemCount = 0;
+  recordChant(s2, 26);
+  assert.equal(setItemCount, 0, 'Normal chant tap should defer persistence');
+  recordChant(s2, 1);
+  assert.equal(setItemCount, 1, 'Completing a mala must flush synchronously');
+  assert.equal(JSON.parse(store.get(STORAGE_KEY)).totals.lifetimeMalas, 1);
 });

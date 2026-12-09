@@ -34,7 +34,9 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.lang.ref.WeakReference
 import java.nio.charset.StandardCharsets
 
@@ -60,7 +62,8 @@ class MainActivity : Activity() {
     private lateinit var rootContainer: FrameLayout
     private var webView: WebView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val ioExecutor = ThreadPoolExecutor(0, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue())
+    private var webViewPaused: Boolean = false
 
     @Volatile
     private var volumeCountMode: String = "off"
@@ -84,6 +87,15 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+        }
+
+        if (savedInstanceState == null) {
+            ioExecutor.execute {
+                try {
+                    File(cacheDir, PENDING_EXPORT_FILE).delete()
+                } catch (_: Throwable) {
+                }
+            }
         }
 
         configureEdgeToEdge()
@@ -175,12 +187,14 @@ class MainActivity : Activity() {
         if (existing != null) {
             rootContainer.removeView(existing)
             try {
+                existing.stopLoading()
                 existing.removeJavascriptInterface("BhaktiMalaBridge")
                 existing.destroy()
             } catch (_: Throwable) {
                 // Best-effort cleanup of crashed or old WebView
             }
             webView = null
+            webViewPaused = false
         }
 
         val wv = WebView(this).apply {
@@ -303,8 +317,14 @@ class MainActivity : Activity() {
             view: WebView,
             detail: RenderProcessGoneDetail
         ): Boolean {
+            mainHandler.removeCallbacksAndMessages(null)
             mainHandler.post {
                 if (!isFinishing && !isDestroyed) {
+                    setKeepScreenOnInternal(false)
+                    setScreenDimmedInternal(false)
+                    setVolumeCountModeInternal("off")
+                    backInterceptEnabled = false
+                    updatePredictiveBackRegistration(false)
                     attachFreshWebView()
                 }
             }
@@ -433,7 +453,7 @@ class MainActivity : Activity() {
 
     internal fun setKeepScreenOnInternal(enabled: Boolean) {
         keepScreenOnRequested = enabled
-        applyKeepScreenOnFlag(enabled)
+        applyKeepScreenOnFlag(enabled && hasWindowFocus())
     }
 
     private fun applyKeepScreenOnFlag(enabled: Boolean) {
@@ -446,7 +466,7 @@ class MainActivity : Activity() {
 
     internal fun setScreenDimmedInternal(dimmed: Boolean) {
         screenDimmedRequested = dimmed
-        applyScreenBrightness(dimmed)
+        applyScreenBrightness(dimmed && hasWindowFocus())
     }
 
     private fun applyScreenBrightness(dimmed: Boolean) {
@@ -459,12 +479,20 @@ class MainActivity : Activity() {
         window.attributes = params
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        applyKeepScreenOnFlag(hasFocus && keepScreenOnRequested)
+        applyScreenBrightness(hasFocus && screenDimmedRequested)
+    }
+
     internal fun launchExportFile(filename: String, mimeType: String, content: String) {
         pendingExportContent = content
-        try {
-            File(cacheDir, PENDING_EXPORT_FILE).writeText(content, StandardCharsets.UTF_8)
-        } catch (_: Throwable) {
-            // In-memory fallback remains available
+        ioExecutor.execute {
+            try {
+                File(cacheDir, PENDING_EXPORT_FILE).writeText(content, StandardCharsets.UTF_8)
+            } catch (_: Throwable) {
+                // In-memory fallback remains available
+            }
         }
         val safeName = filename.ifBlank { "bhakti-mala-backup.json" }
         val safeMime = mimeType.ifBlank { "application/json" }
@@ -478,7 +506,9 @@ class MainActivity : Activity() {
             startActivityForResult(intent, REQ_EXPORT_FILE)
         } catch (_: Throwable) {
             pendingExportContent = null
-            try { File(cacheDir, PENDING_EXPORT_FILE).delete() } catch (_: Throwable) {}
+            ioExecutor.execute {
+                try { File(cacheDir, PENDING_EXPORT_FILE).delete() } catch (_: Throwable) {}
+            }
             evalJs("window.BhaktiMalaHost?.onExportResult(false)")
         }
     }
@@ -598,20 +628,28 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
-        webView?.onPause()
-        webView?.pauseTimers()
+        if (!webViewPaused) {
+            webView?.onPause()
+            webView?.pauseTimers()
+            webViewPaused = true
+        }
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        webView?.resumeTimers()
-        webView?.onResume()
-        if (keepScreenOnRequested) {
-            applyKeepScreenOnFlag(true)
+        if (webViewPaused) {
+            webView?.resumeTimers()
+            webView?.onResume()
+            webViewPaused = false
         }
-        if (screenDimmedRequested) {
-            applyScreenBrightness(true)
+        if (hasWindowFocus()) {
+            if (keepScreenOnRequested) {
+                applyKeepScreenOnFlag(true)
+            }
+            if (screenDimmedRequested) {
+                applyScreenBrightness(true)
+            }
         }
         evalJs("window.BhaktiMalaHost?.onLifecycle('resume')")
     }
@@ -627,11 +665,13 @@ class MainActivity : Activity() {
         ioExecutor.shutdownNow()
         mainHandler.removeCallbacksAndMessages(null)
         webView?.let { wv ->
+            wv.stopLoading()
             rootContainer.removeView(wv)
             wv.removeJavascriptInterface("BhaktiMalaBridge")
             wv.destroy()
         }
         webView = null
+        webViewPaused = false
         super.onDestroy()
     }
 

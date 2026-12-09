@@ -300,12 +300,20 @@ export function loadState() {
   }
 }
 
+let saveDebounceTimer = null;
+let pendingSaveState = null;
+
 /**
- * Persists state to localStorage.
+ * Persists state to localStorage immediately, cancelling any pending debounced write.
  * @param {Object} state
  * @returns {boolean}
  */
 export function saveState(state) {
+  if (saveDebounceTimer !== null) {
+    clearTimeout(saveDebounceTimer);
+    saveDebounceTimer = null;
+  }
+  pendingSaveState = null;
   if (typeof localStorage === 'undefined') return false;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -313,6 +321,41 @@ export function saveState(state) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Schedules a debounced persistence write to localStorage to coalesce rapid tap/slider I/O.
+ * @param {Object} state
+ * @param {number} [delayMs=600]
+ */
+export function scheduleSaveState(state, delayMs = 600) {
+  pendingSaveState = state;
+  if (saveDebounceTimer !== null) {
+    clearTimeout(saveDebounceTimer);
+  }
+  const safeDelay = Math.max(0, Math.floor(Number(delayMs) || 0));
+  saveDebounceTimer = setTimeout(() => {
+    saveDebounceTimer = null;
+    const toSave = pendingSaveState;
+    pendingSaveState = null;
+    if (toSave) saveState(toSave);
+  }, safeDelay);
+}
+
+/**
+ * Immediately flushes any pending debounced write (or saves `state` synchronously).
+ * @param {Object} [state]
+ * @returns {boolean}
+ */
+export function flushSaveState(state) {
+  const target = state || pendingSaveState;
+  if (saveDebounceTimer !== null) {
+    clearTimeout(saveDebounceTimer);
+    saveDebounceTimer = null;
+  }
+  pendingSaveState = null;
+  if (!target) return false;
+  return saveState(target);
 }
 
 /**
@@ -376,7 +419,11 @@ export function recordChant(state, count = 1, date = new Date()) {
     state.undoStack.splice(0, state.undoStack.length - MAX_UNDO_STACK);
   }
 
-  saveState(state);
+  if (completedMalas > 0) {
+    saveState(state);
+  } else {
+    scheduleSaveState(state);
+  }
   return { state, completedMalas, isoDate, muhurta };
 }
 
@@ -422,7 +469,7 @@ export function undoChant(state) {
     state.byMuhurta[muhurta] = Math.max(0, state.byMuhurta[muhurta] - delta);
   }
 
-  saveState(state);
+  scheduleSaveState(state);
   return { state, undone: true };
 }
 
