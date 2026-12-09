@@ -21,6 +21,8 @@ import {
   getCurrentMuhurta,
   loadState,
   saveState,
+  scheduleSaveState,
+  flushSaveState,
   recordChant,
   undoChant,
   completeMalaInstant,
@@ -427,23 +429,26 @@ function handleChant(tapX = null, tapY = null) {
   const isQuarter = !isMalaComplete && newBead > 0 && (newBead === q1 || newBead === q2 || newBead === q3);
 
   const mantra = getActiveMantra();
-  canvas?.advanceBead(1, {
-    isQuarter,
-    isMalaComplete,
-    mantraText: getMantraPrimaryText(mantra),
-    tapX,
-    tapY,
-  });
-
-  if (dhyanaActive && tapX !== null && tapY !== null) {
+  if (!dhyanaActive) {
+    canvas?.advanceBead(1, {
+      isQuarter,
+      isMalaComplete,
+      mantraText: getMantraPrimaryText(mantra),
+      tapX,
+      tapY,
+    });
+  } else if (tapX !== null && tapY !== null) {
     spawnDhyanaRipple(tapX, tapY);
   }
 
   const soundMode = getSetting('soundMode', 'bead');
+  const droneEnabled = Boolean(getSetting('droneEnabled', false));
   const hapticsEnabled = Boolean(getSetting('hapticsEnabled', true));
   const beadMaterial = getSetting('beadMaterial', 'rudraksha');
 
-  audio?.unlock();
+  if (soundMode !== 'mute' || droneEnabled) {
+    audio?.unlock();
+  }
   syncAudioConfig();
 
   if (isMalaComplete) {
@@ -589,7 +594,7 @@ function enterDhyanaVeil() {
   veil.hidden = false;
 
   setScreenDimmed(true);
-  canvas?.setDhyanaVeil(true);
+  canvas?.pause();
   touchActivity();
   syncBackIntercept();
   updateHud();
@@ -602,7 +607,8 @@ function exitDhyanaVeil() {
   if (veil) veil.hidden = true;
 
   setScreenDimmed(false);
-  canvas?.setDhyanaVeil(false);
+  canvas?.setProgress(state.currentBead, getBeadsPerMala());
+  canvas?.resume();
   syncBackIntercept();
 }
 
@@ -1147,7 +1153,11 @@ function bindStudioControls() {
 
   byId('volumeSlider')?.addEventListener('input', (e) => {
     const vol = Math.min(1, Math.max(0, Number(e.target.value) || 0));
-    updateSetting('volume', vol);
+    if (state) {
+      state.settings = state.settings || {};
+      state.settings.volume = vol;
+      scheduleSaveState(state, 400);
+    }
     syncAudioConfig();
   });
 
@@ -1482,12 +1492,20 @@ function bindSettingsControls() {
 
   byId('debounceSlider')?.addEventListener('input', (e) => {
     const ms = Math.max(0, Math.min(500, Number(e.target.value) || 0));
-    updateSetting('minTapDebounceMs', ms);
+    if (state) {
+      state.settings = state.settings || {};
+      state.settings.minTapDebounceMs = ms;
+      scheduleSaveState(state, 400);
+    }
   });
 
   byId('autoChantBpmSlider')?.addEventListener('input', (e) => {
     const bpm = Math.max(15, Math.min(120, Number(e.target.value) || 40));
-    updateSetting('autoChantBpm', bpm);
+    if (state) {
+      state.settings = state.settings || {};
+      state.settings.autoChantBpm = bpm;
+      scheduleSaveState(state, 400);
+    }
   });
 
   byId('graceDayToggle')?.addEventListener('change', (e) => {
@@ -1617,14 +1635,17 @@ function handlePause() {
   audio?.suspend();
   canvas?.pause();
   releaseKeepScreenOn();
-  setScreenDimmed(false);
-  if (state) saveState(state);
+  if (state) flushSaveState(state);
 }
 
 function handleResume() {
-  canvas?.resume();
+  if (!dhyanaActive) {
+    canvas?.resume();
+  }
   if (dhyanaActive) setScreenDimmed(true);
-  audio?.resume();
+  if (getSetting('droneEnabled', false)) {
+    audio?.resume();
+  }
   updateHud();
 }
 
@@ -1635,7 +1656,7 @@ function bindLifecycleHygiene() {
   });
   window.addEventListener('pagehide', handlePause);
   window.addEventListener('beforeunload', () => {
-    if (state) saveState(state);
+    if (state) flushSaveState(state);
   });
 }
 

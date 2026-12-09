@@ -115,12 +115,14 @@ const THEME_CONFIGS = {
 
 const SPRITE_SIZE = 128;
 const SUMERU_SPRITE_SIZE = 160;
+const SHADOW_SPRITE_SIZE = 64;
 const VARIATION_COUNT = 4;
 const SPRING_K = 280;
 const SPRING_C = 26;
 const SPRING_M = 1;
 const SWIPE_THRESHOLD_PX = 28;
 const VISIBLE_HALF_SPAN = 5;
+const DRAW_ORDER = [-5, 5, -4, 4, -3, 3, -2, 2, -1, 1, 0];
 
 /** Deterministic seeded PRNG (Mulberry32) for organic bead textures */
 function createRng(seed) {
@@ -228,6 +230,7 @@ export class MalaCanvasEngine {
 
     // Sprite caches
     this.spriteCache = new Map();
+    this.shadowSpriteCache = new Map();
     this.sumeruSprite = null;
 
     // Render loop state
@@ -246,6 +249,7 @@ export class MalaCanvasEngine {
 
     // Prepare sprites & observers
     this._ensureSprites(this.materialId);
+    this._ensureShadowSprite(this.themeId);
     this._ensureSumeruSprite();
     this._attachListeners();
     this.resize();
@@ -257,6 +261,7 @@ export class MalaCanvasEngine {
 
   setTheme(themeId) {
     this.themeId = THEME_CONFIGS[themeId] ? themeId : 'dhyana';
+    this._ensureShadowSprite(this.themeId);
     this._wake();
   }
 
@@ -439,6 +444,7 @@ export class MalaCanvasEngine {
 
   pause() {
     this.isPaused = true;
+    this._releasePointer(null);
     if (this.rafId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -464,7 +470,7 @@ export class MalaCanvasEngine {
     const rawDpr = typeof window !== 'undefined' && window.devicePixelRatio
       ? window.devicePixelRatio
       : 1;
-    const dpr = Math.min(Math.max(rawDpr, 1), 3);
+    const dpr = Math.min(Math.max(rawDpr, 1), 2);
 
     this.width = cssW;
     this.height = cssH;
@@ -508,6 +514,7 @@ export class MalaCanvasEngine {
     this.mantras.length = 0;
     this.petals.length = 0;
     this.spriteCache.clear();
+    this.shadowSpriteCache.clear();
     this.sumeruSprite = null;
     this.ctx = null;
     this.canvas = null;
@@ -780,6 +787,29 @@ export class MalaCanvasEngine {
     }
 
     this.spriteCache.set(materialId, variations);
+  }
+
+  _ensureShadowSprite(themeId) {
+    if (this.shadowSpriteCache.has(themeId)) return;
+    const theme = THEME_CONFIGS[themeId] || THEME_CONFIGS.dhyana;
+    const off = createOffscreenCanvas(SHADOW_SPRITE_SIZE, SHADOW_SPRITE_SIZE);
+    if (!off || typeof off.getContext !== 'function') {
+      this.shadowSpriteCache.set(themeId, null);
+      return;
+    }
+    const octx = off.getContext('2d');
+    if (!octx) {
+      this.shadowSpriteCache.set(themeId, null);
+      return;
+    }
+    const half = SHADOW_SPRITE_SIZE * 0.5;
+    const grad = octx.createRadialGradient(half, half, half * (0.15 / 1.12), half, half, half);
+    grad.addColorStop(0, theme.shadowColor);
+    grad.addColorStop(0.65, theme.shadowColor);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    octx.fillStyle = grad;
+    octx.fillRect(0, 0, SHADOW_SPRITE_SIZE, SHADOW_SPRITE_SIZE);
+    this.shadowSpriteCache.set(themeId, off);
   }
 
   _paintBeadSprite(ctx, materialId, cfg, variationIndex) {
@@ -1179,7 +1209,6 @@ export class MalaCanvasEngine {
   }
 
   _hasActiveAnimation() {
-    if (this.isDragging) return true;
     if (Math.abs(this.springPos) > 0.0008 || Math.abs(this.springVel) > 0.0008) return true;
     if (Math.abs(this.squashPos - 1) > 0.0008 || Math.abs(this.squashVel) > 0.0008) return true;
     if (Math.abs(this.dragVisualOffset) > 0.0008) return true;
@@ -1381,13 +1410,8 @@ export class MalaCanvasEngine {
     const sprites = this.spriteCache.get(this.materialId) || [];
 
     // Draw outer beads first, focal bead last so focal bead always layers cleanly on top
-    const indices = [];
-    for (let i = -VISIBLE_HALF_SPAN; i <= VISIBLE_HALF_SPAN; i++) {
-      indices.push(i);
-    }
-    indices.sort((a, b) => Math.abs(b) - Math.abs(a));
-
-    for (const relIdx of indices) {
+    const shadowSprite = this.shadowSpriteCache.get(this.themeId) || null;
+    for (const relIdx of DRAW_ORDER) {
       const shiftedIdx = relIdx + visualOffset;
       const u = 0.5 + shiftedIdx * stepU;
       if (u < -0.06 || u > 1.06) continue;
@@ -1410,26 +1434,26 @@ export class MalaCanvasEngine {
       const squash = isFocal ? this.squashPos : 1;
       const radius = baseR * taper * squash * (isSumeru ? 1.28 : 1.0);
 
-      // Ambient occlusion shadow beneath bead
+      // Ambient occlusion shadow beneath bead (pre-rendered 64x64 sprite)
       ctx.save();
       ctx.globalAlpha = edgeAlpha * (isFocal ? 0.95 : 0.72);
       const shadowOffsetX = radius * 0.16;
       const shadowOffsetY = radius * 0.24;
-      const aoGrad = ctx.createRadialGradient(
-        pt.x + shadowOffsetX,
-        pt.y + shadowOffsetY,
-        radius * 0.15,
-        pt.x + shadowOffsetX,
-        pt.y + shadowOffsetY,
-        radius * 1.12
-      );
-      aoGrad.addColorStop(0, theme.shadowColor);
-      aoGrad.addColorStop(0.65, theme.shadowColor);
-      aoGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = aoGrad;
-      ctx.beginPath();
-      ctx.arc(pt.x + shadowOffsetX, pt.y + shadowOffsetY, radius * 1.12, 0, Math.PI * 2);
-      ctx.fill();
+      const shadowR = radius * 1.12;
+      if (shadowSprite) {
+        ctx.drawImage(
+          shadowSprite,
+          pt.x + shadowOffsetX - shadowR,
+          pt.y + shadowOffsetY - shadowR,
+          shadowR * 2,
+          shadowR * 2
+        );
+      } else {
+        ctx.fillStyle = theme.shadowColor;
+        ctx.beginPath();
+        ctx.arc(pt.x + shadowOffsetX, pt.y + shadowOffsetY, shadowR * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
 
       // Draw bead (Sumeru crown + silk tassel OR material bead sprite)
@@ -1485,8 +1509,8 @@ export class MalaCanvasEngine {
       ctx.font = `600 ${Math.round(clamp(baseR * 0.62, 16, 24))}px "Noto Sans Devanagari", "Tiro Devanagari Sanskrit", system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.shadowColor = theme.mantraGlow;
-      ctx.shadowBlur = 10;
+      ctx.fillStyle = theme.shadowColor;
+      ctx.fillText(m.text, m.x + 1, m.y + 1);
       ctx.fillStyle = theme.mantraFill;
       ctx.fillText(m.text, m.x, m.y);
       ctx.restore();
@@ -1539,15 +1563,15 @@ export class MalaCanvasEngine {
     ctx.strokeStyle = matCfg.cord.light;
     ctx.lineCap = 'round';
 
+    ctx.beginPath();
     for (let i = 0; i < samples.length - twistStep; i += twistStep) {
       const a = samples[i];
       const b = samples[i + twistStep];
       const sign = ((i / twistStep) & 1) === 0 ? 1 : -1;
-      ctx.beginPath();
       ctx.moveTo(a.x + a.nx * offset * sign, a.y + a.ny * offset * sign);
       ctx.lineTo(b.x - b.nx * offset * sign, b.y - b.ny * offset * sign);
-      ctx.stroke();
     }
+    ctx.stroke();
     ctx.restore();
   }
 
