@@ -101,6 +101,16 @@
       "licenseNotes": "32s meditative Vedic excerpt mastered to -22 LUFS",
       "sourceDisplay": "commons.wikimedia.org/wiki/File:आज्यस्तोत्रम्_(तृतीयम्)_Aajya_stotram_(_III).ogg",
       "file": "audio/bg_samaveda.ogg"
+    },
+    {
+      "id": "bg_bansuri",
+      "category": "bg",
+      "title": "Bansuri Flute (Bamboo Alap)",
+      "artist": "Trishul Developers",
+      "license": "Original",
+      "licenseNotes": "32s meditative bamboo Bansuri flute alap over warm tanpura drone (-22 LUFS)",
+      "sourceDisplay": "trishul-dev.com/bhakti-mala",
+      "file": "audio/bg_bansuri.ogg"
     }
   ]
 }

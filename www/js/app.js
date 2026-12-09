@@ -1167,6 +1167,7 @@ function renderStudioSheet() {
   if (bgTrackGrid) {
     const BG_TRACKS = [
       { id: 'bell_bg', title: 'Temple Bell', sub: 'Bronze Sanctum' },
+      { id: 'bg_bansuri', title: 'Bansuri Flute', sub: 'Bamboo Alap' },
       { id: 'om_bg', title: 'Sustained Om', sub: 'Deep Dhyana' },
       { id: 'bg_shiva_vocal', title: 'Om Namah Shivaya', sub: 'Devotional Vocal' },
       { id: 'bg_gayatri', title: 'Gayatri Mantra', sub: 'Vedic Svara' },
@@ -1892,7 +1893,6 @@ function initApp() {
       onSwipeAdvance: (dir) => {
         if (activeSheetId || dhyanaActive || isConfirmModalOpen()) return;
         if (dir > 0) handleChant();
-        else handleUndo();
       },
     });
     canvas.setTheme(getSetting('theme', 'dhyana'));

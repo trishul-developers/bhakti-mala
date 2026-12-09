@@ -3,15 +3,15 @@
   "defaultLanguage": "en",
   "category": "LIFESTYLE",
   "contentRating": "EVERYONE",
-  "contactEmail": "support@trishul.dev",
+  "contactEmail": "sumit.dhaka@trishul-dev.com",
   "privacyPolicyUrl": "https://github.com/trishul-developers/bhakti-mala/blob/main/PRIVACY.md",
-  "websiteUrl": "https://github.com/trishul-developers/bhakti-mala",
+  "websiteUrl": "https://www.trishul-dev.com",
   "listings": {
     "en": {
       "title": "Bhakti Mala: Offline Japa",
       "shortDescription": "Zero-permission offline 108-bead Japa & Naam-Japa Mala counter with Sankalpa.",
       "fullDescription": "Bhakti Mala is a calm, zero-permission, 100% offline Japa and Naam-Japa Mala counter crafted for daily sadhana.\n\nKey Features:\n• Tactile 108-bead mala canvas with sacred bead materials (Rudraksha, Tulsi, Sphatik, Sandalwood) and Sumeru milestone feedback.\n• Eyes-closed chanting with hardware volume-key counting, Dhyana dim veil, and zero-permission native haptics.\n• Offline synthesized audio: gentle wooden bead clicks, temple bell resonance on mala completion, and optional tanpura drone.\n• Daily Sankalpa targets, streak tracking with grace day, Muhurta timing insights, and Purashcharana ETA progress.\n• Custom mantra library with transliteration and multi-language interface.\n• Full local ownership: export and import your sadhana log anytime as JSON or CSV.\n\nPrivacy First:\nBhakti Mala requests zero Android permissions — no Internet access, no analytics, no ads, and no cloud tracking. Your sadhana stays strictly on your device.",
-      "releaseNotes": "Initial v1.0.0 release: zero-permission offline 108-bead Japa Mala counter, hardware volume-key counting, Dhyana veil, native haptics, Sankalpa analytics, and local JSON/CSV backup."
+      "releaseNotes": "v0.4.1: Authentic textured beads (Rudraksha, Tulsi, Chandan, Sphatik, Kamal Gatta), serene Bansuri Flute & 8 offline BG chants/drones, forward-only mala glide, larger mobile touch targets, and gapless Opus audio."
     },
     "hi": {
       "title": "भक्ति माला: ऑफ़लाइन जप",

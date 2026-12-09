@@ -120,6 +120,7 @@ const BG_SAMPLE_IDS = new Set([
   'bg_guru_stotram',
   'bg_singing_bowl',
   'bg_samaveda',
+  'bg_bansuri',
 ]);
 
 export class SacredAudioEngine {

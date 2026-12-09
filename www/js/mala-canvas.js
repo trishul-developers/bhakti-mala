@@ -608,26 +608,31 @@ export class MalaCanvasEngine {
 
     const beadSpacing = Math.max(this._getBeadSpacingPx(), 44);
     const glideStepPx = Math.max(46, beadSpacing * 0.72);
-    const currentStep = effectiveDrag >= 0
-      ? Math.floor((effectiveDrag + (glideStepPx - SWIPE_THRESHOLD_PX)) / glideStepPx)
-      : -Math.floor((-effectiveDrag + (glideStepPx - SWIPE_THRESHOLD_PX)) / glideStepPx);
+    // Forward-only mala glide: sliding upward resists gently and never rewinds beads
+    if (effectiveDrag < 0) {
+      if (!this.swipeTriggered) {
+        this.dragVisualOffset = clamp(effectiveDrag / (beadSpacing * 2.5), -0.16, 0);
+        this._wake();
+      }
+      return;
+    }
 
-    if (currentStep !== this.glideStepCount) {
-      const stepDir = currentStep > this.glideStepCount ? 1 : -1;
-      const stepsToFire = Math.min(Math.abs(currentStep - this.glideStepCount), 2);
+    const currentStep = Math.floor((effectiveDrag + (glideStepPx - SWIPE_THRESHOLD_PX)) / glideStepPx);
+    if (currentStep > this.glideStepCount) {
+      const stepsToFire = Math.min(currentStep - this.glideStepCount, 2);
       this.glideStepCount = currentStep;
       this.swipeTriggered = true;
       this.dragVisualOffset = 0;
       for (let s = 0; s < stepsToFire; s++) {
         if (this.onSwipeAdvance) {
-          this.onSwipeAdvance(stepDir, { x: pt.x, y: pt.y, delta: effectiveDrag });
+          this.onSwipeAdvance(1, { x: pt.x, y: pt.y, delta: effectiveDrag });
         } else {
-          this.advanceBead(stepDir, { tapX: pt.x, tapY: pt.y });
+          this.advanceBead(1, { tapX: pt.x, tapY: pt.y });
         }
       }
       this._wake();
     } else if (!this.swipeTriggered) {
-      this.dragVisualOffset = clamp(effectiveDrag / beadSpacing, -0.45, 0.45);
+      this.dragVisualOffset = clamp(effectiveDrag / beadSpacing, 0, 0.45);
       this._wake();
     }
   }
