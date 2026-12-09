@@ -459,3 +459,17 @@ test('storage I/O: scheduleSaveState debounces rapid calls, flushSaveState write
   assert.equal(setItemCount, 1, 'Completing a mala must flush synchronously');
   assert.equal(JSON.parse(store.get(STORAGE_KEY)).totals.lifetimeMalas, 1);
 });
+
+test('audio/credits.json schema, file existence, and zero external URL literals', () => {
+  const creditsPath = path.join(ROOT, 'www', 'audio', 'credits.json');
+  const raw = fs.readFileSync(creditsPath, 'utf8');
+  assert.equal(/https?:\/\//i.test(raw), false, 'credits.json must use scheme-less sourceDisplay');
+  const data = JSON.parse(raw);
+  assert.ok(Array.isArray(data.assets) && data.assets.length >= 6);
+  const allowedLicenses = new Set(['CC0 1.0', 'CC-BY 4.0', 'CC BY 3.0', 'CC BY-SA 4.0', 'Free Art License', 'Original', 'MIT']);
+  for (const asset of data.assets) {
+    assert.ok(asset.title && asset.artist && asset.file && asset.sourceDisplay);
+    assert.ok(allowedLicenses.has(asset.license), `Unexpected license: ${asset.license}`);
+    assert.ok(fs.existsSync(path.join(ROOT, 'www', asset.file)), `Missing asset file: ${asset.file}`);
+  }
+});

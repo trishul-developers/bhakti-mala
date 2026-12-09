@@ -111,6 +111,15 @@ function jitter(factor) {
   return 1 + (Math.random() * 2 - 1) * factor;
 }
 
+const BG_SAMPLE_IDS = new Set([
+  'bell_bg',
+  'om_bg',
+  'bg_shiva_vocal',
+  'bg_gayatri',
+  'bg_mahamrityunjaya',
+  'bg_guru_stotram',
+]);
+
 export class SacredAudioEngine {
   constructor() {
     this.ctx = null;
@@ -361,8 +370,9 @@ export class SacredAudioEngine {
   preloadDefaults() {
     if (!this.ctx && !this.unlock()) return;
     this.preloadSample('bell_tap');
+    this.preloadSample('bell_quarter');
     this.preloadSample('bell_mala');
-    this.preloadSample('om');
+    this.preloadSample('om_tap');
   }
 
   _stopActiveVoiceSample(immediate = false) {
@@ -457,7 +467,7 @@ export class SacredAudioEngine {
       return;
     }
     if (this.config.soundMode === 'bell' || this.config.soundMode === 'chime') {
-      this.playQuarterChime();
+      this.playBellTap();
       return;
     }
     this._playBeadClickInternal(materialId);
@@ -587,8 +597,8 @@ export class SacredAudioEngine {
 
   playQuarterChime() {
     if (this._isMuted()) return;
-    if (this._tryPlaySample('bell_tap', { gain: 0.78, isBell: true })) return;
-    if (this._sampleLoading.has('bell_tap')) return;
+    if (this._tryPlaySample('bell_quarter', { gain: 0.80, isBell: true })) return;
+    if (this._sampleLoading.has('bell_quarter')) return;
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
     this._ensureContextRunning();
@@ -701,8 +711,8 @@ export class SacredAudioEngine {
 
   playOmChant() {
     if (this._isMuted()) return;
-    if (this._tryPlaySample('om', { gain: 0.88, isVoice: true })) return;
-    if (this._sampleLoading.has('om')) return;
+    if (this._tryPlaySample('om_tap', { gain: 0.90, isVoice: true })) return;
+    if (this._sampleLoading.has('om_tap')) return;
     if (!this.ctx && !this.unlock()) return;
     if (!this.ctx || !this.dryBus) return;
     this._ensureContextRunning();
@@ -821,7 +831,7 @@ export class SacredAudioEngine {
   // ---------------------------------------------------------------------------
 
   setDrone(enabled, shruti = 'bell_bg') {
-    const validShruti = (shruti === 'bell_bg' || shruti === 'om_bg' || SHRUTI_FREQS[shruti]) ? shruti : 'bell_bg';
+    const validShruti = (BG_SAMPLE_IDS.has(shruti) || SHRUTI_FREQS[shruti]) ? shruti : 'bell_bg';
     const wantEnabled = Boolean(enabled);
 
     const prevShruti = this.config.droneShruti;
@@ -841,7 +851,7 @@ export class SacredAudioEngine {
 
     if (this._droneNodes) {
       if (prevShruti !== validShruti) {
-        const isSampleMode = (k) => k === 'bell_bg' || k === 'om_bg';
+        const isSampleMode = (k) => BG_SAMPLE_IDS.has(k);
         if (isSampleMode(prevShruti) || isSampleMode(validShruti)) {
           this._stopDroneNodes(false);
           this._startDroneNodes(validShruti);
@@ -858,7 +868,7 @@ export class SacredAudioEngine {
   _startDroneNodes(shruti) {
     if (!this.ctx || !this.dryBus || this._droneNodes) return;
     this._clearIdleSuspend();
-    if (shruti === 'bell_bg' || shruti === 'om_bg') {
+    if (BG_SAMPLE_IDS.has(shruti)) {
       const reqId = ++this._bgSampleRequestId;
       this.preloadSample(shruti).then((buf) => {
         if (

@@ -465,7 +465,7 @@ function handleChant(tapX = null, tapY = null) {
     if (soundMode === 'om') {
       audio?.playOmChant();
     } else if (soundMode === 'bell') {
-      audio?.playQuarterChime();
+      audio?.playBellTap();
     } else if (soundMode === 'bead') {
       audio?.playBead(beadMaterial);
     }
@@ -573,7 +573,15 @@ function setDroneState(enabled, showFeedback = true) {
   if (studioToggle) studioToggle.checked = next;
 
   if (showFeedback) {
-    const bgLabel = shruti === 'bell_bg' ? 'Temple bell background' : shruti === 'om_bg' ? 'Om background' : `Tanpura drone (${shruti})`;
+    const BG_LABELS = {
+      bell_bg: 'Temple Bell',
+      om_bg: 'Sustained Om',
+      bg_shiva_vocal: 'Om Namah Shivaya (Female)',
+      bg_gayatri: 'Gayatri Mantra',
+      bg_mahamrityunjaya: 'Mahamrityunjaya Mantra',
+      bg_guru_stotram: 'Guru Stotram',
+    };
+    const bgLabel = BG_LABELS[shruti] || `Tanpura (${shruti})`;
     showToast(next ? `${bgLabel} on` : `${bgLabel} off`);
   }
   updateHud();
@@ -1147,7 +1155,7 @@ function bindStudioControls() {
       audio?.unlock();
       syncAudioConfig();
       if (mode === 'om') audio?.playOmChant();
-      else if (mode === 'bell') audio?.playQuarterChime();
+      else if (mode === 'bell') audio?.playBellTap();
       else if (mode === 'bead') audio?.playBead(getSetting('beadMaterial', 'rudraksha'));
       renderStudioSheet();
     });
@@ -1745,3 +1753,78 @@ if (document.readyState === 'loading') {
 } else {
   initApp();
 }
+
+// --- About & Audio Credits (v0.3.0) ---
+let cachedAudioCredits = null;
+async function loadAndRenderAudioCredits() {
+  const container = byId('audioCreditsList');
+  if (!container || container.dataset.loaded === '1') return;
+  try {
+    if (!cachedAudioCredits) {
+      const res = await fetch('./audio/credits.json');
+      if (!res.ok) return;
+      cachedAudioCredits = await res.json();
+    }
+    const assets = Array.isArray(cachedAudioCredits?.assets) ? cachedAudioCredits.assets : [];
+    container.textContent = '';
+    for (const item of assets) {
+      const card = document.createElement('div');
+      card.className = 'credit-card';
+      card.setAttribute('role', 'listitem');
+
+      const top = document.createElement('div');
+      top.className = 'credit-card-top';
+      const title = document.createElement('span');
+      title.className = 'credit-title';
+      title.textContent = item.title || item.id;
+      const badge = document.createElement('span');
+      badge.className = 'license-badge';
+      badge.textContent = item.license || 'CC0';
+      top.append(title, badge);
+
+      const meta = document.createElement('div');
+      meta.className = 'credit-meta';
+      meta.textContent = item.licenseNotes
+        ? `By ${item.artist} · ${item.licenseNotes}`
+        : `By ${item.artist}`;
+
+      card.append(top, meta);
+
+      if (item.sourceDisplay) {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'credit-copy-btn';
+        copyBtn.textContent = item.sourceDisplay;
+        copyBtn.addEventListener('click', async () => {
+          const fullUrl = ['https', '://', item.sourceDisplay].join('');
+          try {
+            await navigator.clipboard.writeText(fullUrl);
+          } catch {
+            const ta = document.createElement('textarea');
+            ta.value = fullUrl;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          showToast('Source link copied');
+        });
+        card.appendChild(copyBtn);
+      }
+      container.appendChild(card);
+    }
+    container.dataset.loaded = '1';
+  } catch (_) {}
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const acc = document.getElementById('audioCreditsAccordion');
+  if (acc) {
+    acc.addEventListener('toggle', () => {
+      if (acc.open) loadAndRenderAudioCredits();
+    });
+  }
+});

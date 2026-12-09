@@ -1,6 +1,6 @@
 {
   "name": "bhakti-mala",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Zero-permission, 100% offline Japa & Naam-Japa Mala counter for Android and PWA.",
   "private": true,
   "type": "module",

@@ -3,7 +3,7 @@
  * Precaches all local app assets; skips interception on Android WebViewAssetLoader host.
  */
 
-const CACHE_NAME = 'bhakti-mala-v0.2.2';
+const CACHE_NAME = 'bhakti-mala-v0.3.0';
 
 const PRECACHE_URLS = [
   './',
@@ -21,11 +21,17 @@ const PRECACHE_URLS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
-  './audio/bell_bg.mp3',
-  './audio/bell_mala.mp3',
+  './audio/credits.json',
   './audio/bell_tap.mp3',
-  './audio/om.mp3',
+  './audio/bell_quarter.mp3',
+  './audio/bell_mala.mp3',
+  './audio/bell_bg.mp3',
+  './audio/om_tap.mp3',
   './audio/om_bg.mp3',
+  './audio/bg_shiva_vocal.mp3',
+  './audio/bg_gayatri.mp3',
+  './audio/bg_mahamrityunjaya.mp3',
+  './audio/bg_guru_stotram.mp3',
 ];
 
 function isAndroidAssetHost(url) {

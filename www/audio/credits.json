@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0",
+  "assets": [
+    {
+      "id": "bg_gayatri",
+      "category": "chant",
+      "title": "Gayatri Mantra (Vedic Svara)",
+      "artist": "Rameshvar",
+      "license": "Free Art License",
+      "licenseNotes": "Mastered to -22 LUFS for seamless meditation loop",
+      "sourceDisplay": "commons.wikimedia.org/wiki/File:Gayatri_Mantra_as_it_is.ogg",
+      "file": "audio/bg_gayatri.mp3"
+    },
+    {
+      "id": "bg_mahamrityunjaya",
+      "category": "chant",
+      "title": "Mahamrityunjaya Mantra (Vedic Svara)",
+      "artist": "Rameshvar",
+      "license": "Free Art License",
+      "licenseNotes": "Mastered to -22 LUFS for seamless meditation loop",
+      "sourceDisplay": "commons.wikimedia.org/wiki/File:Mrityunjaya.ogg",
+      "file": "audio/bg_mahamrityunjaya.mp3"
+    },
+    {
+      "id": "bg_guru_stotram",
+      "category": "chant",
+      "title": "Guru Stotram (Sanskrit Puja Chanting)",
+      "artist": "Swami Atmananda",
+      "license": "CC0 1.0",
+      "licenseNotes": "Public Domain excerpt mastered to -22 LUFS",
+      "sourceDisplay": "commons.wikimedia.org/wiki/File:Sanskrit_Chanting_Guru_Stotram.ogg",
+      "file": "audio/bg_guru_stotram.mp3"
+    },
+    {
+      "id": "bg_shiva_vocal",
+      "category": "chant",
+      "title": "Om Namah Shivaya (Female Devotional)",
+      "artist": "Trishul Developers Sacred Audio",
+      "license": "Original",
+      "licenseNotes": "Madhya Saptak female devotional chant over C# Tanpura",
+      "sourceDisplay": "trishul-dev.com",
+      "file": "audio/bg_shiva_vocal.mp3"
+    },
+    {
+      "id": "bell_sanctum",
+      "category": "ambience",
+      "title": "Bronze Temple Bell (Tap, Quarter, Mala & Sanctum BG)",
+      "artist": "Trishul Developers Sacred Audio",
+      "license": "Original",
+      "licenseNotes": "Quick 0.5s tap, 2.6s quarter chime, 7.0s mala bell, 16s sanctum loop",
+      "sourceDisplay": "trishul-dev.com",
+      "file": "audio/bell_bg.mp3"
+    },
+    {
+      "id": "om_pranava",
+      "category": "ambience",
+      "title": "Sustained Om (Quick Tap & Dhyana BG)",
+      "artist": "Trishul Developers Sacred Audio",
+      "license": "Original",
+      "licenseNotes": "Quick 0.77s Om tap and gentle breathing Om background loop",
+      "sourceDisplay": "trishul-dev.com",
+      "file": "audio/om_bg.mp3"
+    },
+    {
+      "id": "procedural_engine",
+      "category": "sfx",
+      "title": "Organic Bead Clicks & Shruti Tanpura Synthesizer",
+      "artist": "Trishul Developers",
+      "license": "MIT",
+      "licenseNotes": "Zero-latency Web Audio API procedural synthesis",
+      "sourceDisplay": "github.com/trishul-developers/bhakti-mala",
+      "file": "js/audio-engine.js"
+    }
+  ]
+}

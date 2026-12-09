@@ -79,7 +79,7 @@
             <path d="M4 12c2-4 4-4 6 0s4 4 6 0 4-4 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.5"/>
           </svg>
-          <span data-i18n="action_drone">Drone</span>
+          <span data-i18n="action_drone">BG Audio</span>
         </button>
 
         <button id="btnResetBead" class="quick-btn" type="button" data-i18n-aria="action_reset_bead" title="Reset Bead">
@@ -267,8 +267,8 @@
         <h3 class="section-label" data-i18n="section_sound_mode">Bead Sound</h3>
         <div class="segmented-row four-col">
           <button class="seg-btn is-active" type="button" data-sound-mode="bead" data-i18n="sound_bead">Wood Click</button>
-          <button class="seg-btn" type="button" data-sound-mode="om" data-i18n="sound_om">Om Tap</button>
-          <button class="seg-btn" type="button" data-sound-mode="bell" data-i18n="sound_bell">Bell Tap</button>
+          <button class="seg-btn" type="button" data-sound-mode="om" data-i18n="sound_om">Quick Om</button>
+          <button class="seg-btn" type="button" data-sound-mode="bell" data-i18n="sound_bell">Quick Bell</button>
           <button class="seg-btn" type="button" data-sound-mode="mute" data-i18n="sound_mute">Silent</button>
         </div>
       </div>
@@ -288,12 +288,20 @@
         <label class="select-row">
           <span data-i18n="label_shruti">Shruti Pitch</span>
           <select id="shrutiSelect">
-            <option value="bell_bg">Temple Bell (Sanctum)</option>
-            <option value="om_bg">Om Chanting (Dhyana)</option>
-            <option value="C3">Tanpura C3 (Safed 1)</option>
-            <option value="C#3">C#3 (Kali 1)</option>
-            <option value="D3">D3 (Safed 2)</option>
-            <option value="G2">G2 (Mandra Pa)</option>
+            <optgroup label="Sacred Chants &amp; Sanctum">
+              <option value="bell_bg">Temple Bell (Sanctum)</option>
+              <option value="om_bg">Sustained Om (Dhyana)</option>
+              <option value="bg_shiva_vocal">Om Namah Shivaya (Female)</option>
+              <option value="bg_gayatri">Gayatri Mantra (Vedic)</option>
+              <option value="bg_mahamrityunjaya">Mahamrityunjaya (Vedic)</option>
+              <option value="bg_guru_stotram">Guru Stotram (Sanskrit)</option>
+            </optgroup>
+            <optgroup label="Tanpura Drones">
+              <option value="C3">Tanpura C3 (Safed 1)</option>
+              <option value="C#3">Tanpura C#3 (Kali 1)</option>
+              <option value="D3">Tanpura D3 (Safed 2)</option>
+              <option value="G2">Tanpura G2 (Mandra Pa)</option>
+            </optgroup>
           </select>
         </label>
         <label class="toggle-row">
@@ -511,6 +519,15 @@
           <input id="graceDayToggle" class="m3-switch" type="checkbox" checked>
         </label>
       </div>
+
+      <details id="audioCreditsAccordion" class="credits-accordion">
+        <summary class="credits-summary">
+          <span data-i18n="section_about_credits">About &amp; Audio Credits</span>
+          <span class="version-pill">v0.3.0</span>
+        </summary>
+        <p class="credits-note" data-i18n="credits_offline_note">100% offline, zero permissions. Tap any source to copy its link.</p>
+        <div id="audioCreditsList" class="credits-list" role="list"></div>
+      </details>
 
       <div class="danger-zone">
         <button id="btnResetAllData" class="btn btn-danger btn-full" type="button" data-i18n="btn_reset_all_data">Reset All Data</button>
