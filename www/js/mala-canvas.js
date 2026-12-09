@@ -17,48 +17,48 @@
 const MATERIAL_CONFIGS = {
   rudraksha: {
     name: 'Rudraksha',
-    baseStops: ['#6B3B24', '#5A311D', '#3D1E10', '#2E150B'],
-    specularAlpha: 0.12,
+    baseStops: ['#8C4724', '#693116', '#3E1A0A', '#220C04'],
+    specularAlpha: 0.08,
     cord: { base: '#9E2A2B', light: '#CC4E4F', dark: '#5E1516' },
-    aspectX: 1.0,
-    aspectY: 0.96,
-    rimColor: 'rgba(210, 145, 95, 0.22)',
+    aspectX: 1.02,
+    aspectY: 0.94,
+    rimColor: 'rgba(224, 152, 96, 0.26)',
   },
   tulsi: {
     name: 'Tulsi',
-    baseStops: ['#E5C9A4', '#D8B78E', '#B68E5E', '#9C7549'],
-    specularAlpha: 0.22,
+    baseStops: ['#F3E2C6', '#DEC196', '#B58E5E', '#896339'],
+    specularAlpha: 0.16,
     cord: { base: '#C8A26A', light: '#E6C999', dark: '#88673A' },
-    aspectX: 1.0,
-    aspectY: 1.0,
-    rimColor: 'rgba(255, 238, 210, 0.28)',
+    aspectX: 0.96,
+    aspectY: 1.03,
+    rimColor: 'rgba(255, 244, 222, 0.30)',
   },
   chandan: {
     name: 'Chandan',
-    baseStops: ['#DBA96D', '#C9975B', '#A9753C', '#8F5E2B'],
-    specularAlpha: 0.30,
+    baseStops: ['#EEB55A', '#D18F34', '#9E5F1A', '#6A390B'],
+    specularAlpha: 0.34,
     cord: { base: '#B8860B', light: '#E2B63D', dark: '#735104' },
     aspectX: 1.0,
     aspectY: 1.0,
-    rimColor: 'rgba(255, 222, 152, 0.32)',
+    rimColor: 'rgba(255, 224, 146, 0.38)',
   },
   sphatik: {
     name: 'Sphatik',
-    baseStops: ['#F7FBFE', '#EEF6FA', '#C7DCE8', '#A8C4D4'],
-    specularAlpha: 0.85,
+    baseStops: ['rgba(255,255,255,0.68)', 'rgba(226,244,255,0.46)', 'rgba(162,208,232,0.42)', 'rgba(104,158,192,0.58)'],
+    specularAlpha: 0.95,
     cord: { base: '#E2E8F0', light: '#FFFFFF', dark: '#94A3B8' },
     aspectX: 1.0,
     aspectY: 1.0,
-    rimColor: 'rgba(255, 255, 255, 0.72)',
+    rimColor: 'rgba(255, 255, 255, 0.88)',
   },
   kamal_gatta: {
     name: 'Kamal Gatta',
-    baseStops: ['#4A342B', '#3B2820', '#291B15', '#1C120E'],
-    specularAlpha: 0.25,
+    baseStops: ['#5C3F31', '#3E271D', '#24150F', '#130A07'],
+    specularAlpha: 0.20,
     cord: { base: '#A63A2B', light: '#D45C4A', dark: '#631E15' },
-    aspectX: 1.08,
-    aspectY: 0.88,
-    rimColor: 'rgba(186, 134, 112, 0.24)',
+    aspectX: 0.86,
+    aspectY: 1.14,
+    rimColor: 'rgba(202, 148, 118, 0.28)',
   },
 };
 
@@ -113,8 +113,8 @@ const THEME_CONFIGS = {
   },
 };
 
-const SPRITE_SIZE = 128;
-const SUMERU_SPRITE_SIZE = 160;
+const SPRITE_SIZE = 256;
+const SUMERU_SPRITE_SIZE = 256;
 const SHADOW_SPRITE_SIZE = 64;
 const VARIATION_COUNT = 4;
 const SPRING_K = 280;
@@ -562,14 +562,19 @@ export class MalaCanvasEngine {
     if (this.activePointerId !== null) return;
     if (typeof e.button === 'number' && e.button !== 0) return;
 
-    this.activePointerId = e.pointerId !== undefined ? e.pointerId : 1;
     const pt = this._getCanvasCoords(e);
+    // Reject accidental <18px screen-edge palm / Android back-gesture touches
+    if (this.width > 120 && (pt.x < 18 || pt.x > this.width - 18)) return;
+
+    this.activePointerId = e.pointerId !== undefined ? e.pointerId : 1;
     this.pointerStartX = pt.x;
     this.pointerStartY = pt.y;
     this.pointerLastX = pt.x;
     this.pointerLastY = pt.y;
+    this.pointerDownAt = Date.now();
     this.isDragging = true;
     this.swipeTriggered = false;
+    this.glideStepCount = 0;
     this.dragVisualOffset = 0;
 
     if (this.canvas && typeof this.canvas.setPointerCapture === 'function' && e.pointerId !== undefined) {
@@ -599,24 +604,31 @@ export class MalaCanvasEngine {
     // Project drag onto the strand tangent at focal bead (and downward thumb pull)
     const focal = this._sampleStrand(0.5);
     const alongStrand = dx * focal.tx + dy * focal.ty;
-    // Blend downward ergonomics with strand tangent
     const effectiveDrag = Math.abs(alongStrand) >= Math.abs(dy) ? alongStrand : dy;
 
-    if (!this.swipeTriggered) {
-      const beadSpacing = this._getBeadSpacingPx();
-      this.dragVisualOffset = clamp(effectiveDrag / Math.max(beadSpacing, 40), -0.45, 0.45);
-      this._wake();
+    const beadSpacing = Math.max(this._getBeadSpacingPx(), 44);
+    const glideStepPx = Math.max(46, beadSpacing * 0.72);
+    const currentStep = effectiveDrag >= 0
+      ? Math.floor((effectiveDrag + (glideStepPx - SWIPE_THRESHOLD_PX)) / glideStepPx)
+      : -Math.floor((-effectiveDrag + (glideStepPx - SWIPE_THRESHOLD_PX)) / glideStepPx);
 
-      if (Math.abs(effectiveDrag) >= SWIPE_THRESHOLD_PX) {
-        this.swipeTriggered = true;
-        this.dragVisualOffset = 0;
-        const direction = effectiveDrag > 0 ? 1 : -1;
+    if (currentStep !== this.glideStepCount) {
+      const stepDir = currentStep > this.glideStepCount ? 1 : -1;
+      const stepsToFire = Math.min(Math.abs(currentStep - this.glideStepCount), 2);
+      this.glideStepCount = currentStep;
+      this.swipeTriggered = true;
+      this.dragVisualOffset = 0;
+      for (let s = 0; s < stepsToFire; s++) {
         if (this.onSwipeAdvance) {
-          this.onSwipeAdvance(direction, { x: pt.x, y: pt.y, delta: effectiveDrag });
+          this.onSwipeAdvance(stepDir, { x: pt.x, y: pt.y, delta: effectiveDrag });
         } else {
-          this.advanceBead(direction, { tapX: pt.x, tapY: pt.y });
+          this.advanceBead(stepDir, { tapX: pt.x, tapY: pt.y });
         }
       }
+      this._wake();
+    } else if (!this.swipeTriggered) {
+      this.dragVisualOffset = clamp(effectiveDrag / beadSpacing, -0.45, 0.45);
+      this._wake();
     }
   }
 
@@ -629,11 +641,12 @@ export class MalaCanvasEngine {
     const dx = pt.x - this.pointerStartX;
     const dy = pt.y - this.pointerStartY;
     const totalDist = Math.hypot(dx, dy);
+    const elapsed = Date.now() - (this.pointerDownAt || 0);
 
     this._releasePointer(e);
 
-    // Clean tap-vs-drag deduplication: only fire tap if swipe did NOT trigger
-    if (!this.swipeTriggered && totalDist < SWIPE_THRESHOLD_PX) {
+    // Zero tap dead zone: any non-swipe release within 56px or quick thumb tap (<340ms) counts cleanly
+    if (!this.swipeTriggered && (totalDist < 56 || elapsed < 340)) {
       if (this.onTapBead) {
         this.onTapBead({ x: pt.x, y: pt.y });
       } else {
@@ -812,6 +825,47 @@ export class MalaCanvasEngine {
     this.shadowSpriteCache.set(themeId, off);
   }
 
+  _traceBeadSilhouette(ctx, materialId, r, rng) {
+    ctx.beginPath();
+    if (materialId === 'rudraksha') {
+      // Authentic scalloped 5-6 mukhi Rudraksha organic lobed silhouette
+      const lobes = 5 + (rng() > 0.65 ? 1 : 0);
+      const phase = rng() * Math.PI * 2;
+      const steps = 72;
+      for (let i = 0; i <= steps; i++) {
+        const theta = (i / steps) * Math.PI * 2;
+        const lobeMod = 1 - 0.055 * Math.pow(Math.abs(Math.sin((theta + phase) * lobes * 0.5)), 1.6);
+        const microBump = 1 + Math.sin(theta * 19 + phase) * 0.014 + Math.cos(theta * 31) * 0.009;
+        const rr = r * lobeMod * microBump;
+        const px = Math.cos(theta) * rr;
+        const py = Math.sin(theta) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    } else if (materialId === 'tulsi') {
+      // Slightly barrel-turned hand-lathed Tulsi wood bead
+      const rr = r * 0.98;
+      ctx.moveTo(0, -rr);
+      ctx.bezierCurveTo(rr * 0.92, -rr, rr * 1.04, -rr * 0.42, rr * 1.02, 0);
+      ctx.bezierCurveTo(rr * 1.04, rr * 0.42, rr * 0.92, rr, 0, rr);
+      ctx.bezierCurveTo(-rr * 0.92, rr, -rr * 1.04, rr * 0.42, -rr * 1.02, 0);
+      ctx.bezierCurveTo(-rr * 1.04, -rr * 0.42, -rr * 0.92, -rr, 0, -rr);
+      ctx.closePath();
+    } else if (materialId === 'kamal_gatta') {
+      // Authentic tapered ovoid lotus seed profile
+      ctx.moveTo(0, -r * 1.02);
+      ctx.bezierCurveTo(r * 0.72, -r * 0.96, r * 1.02, -r * 0.25, r * 0.96, r * 0.22);
+      ctx.bezierCurveTo(r * 0.90, r * 0.78, r * 0.48, r * 1.02, 0, r * 1.02);
+      ctx.bezierCurveTo(-r * 0.48, r * 1.02, -r * 0.90, r * 0.78, -r * 0.96, r * 0.22);
+      ctx.bezierCurveTo(-r * 1.02, -r * 0.25, -r * 0.72, -r * 0.96, 0, -r * 1.02);
+      ctx.closePath();
+    } else {
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.closePath();
+    }
+  }
+
   _paintBeadSprite(ctx, materialId, cfg, variationIndex) {
     const size = SPRITE_SIZE;
     const cx = size * 0.5;
@@ -824,10 +878,8 @@ export class MalaCanvasEngine {
     ctx.translate(cx, cy);
     ctx.scale(cfg.aspectX, cfg.aspectY);
 
-    // Clip to bead body
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.closePath();
+    // Clip to authentic material silhouette
+    this._traceBeadSilhouette(ctx, materialId, r, rng);
     ctx.clip();
 
     // 1. Base 3D spherical radial gradient
@@ -839,9 +891,9 @@ export class MalaCanvasEngine {
     grad.addColorStop(0.76, cfg.baseStops[2]);
     grad.addColorStop(1.0, cfg.baseStops[3]);
     ctx.fillStyle = grad;
-    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillRect(-r * 1.2, -r * 1.2, r * 2.4, r * 2.4);
 
-    // 2. Material-specific procedural surface detail
+    // 2. Material-specific high-contrast tactile procedural detail
     if (materialId === 'rudraksha') {
       this._paintRudrakshaDetail(ctx, r, rng);
     } else if (materialId === 'tulsi') {
@@ -854,173 +906,262 @@ export class MalaCanvasEngine {
       this._paintKamalGattaDetail(ctx, r, rng);
     }
 
-    // 3. Spherical ambient shading vignette for tactile depth
-    const shade = ctx.createRadialGradient(-r * 0.22, -r * 0.24, r * 0.2, 0, 0, r * 1.05);
+    // 3. Spherical ambient shading vignette (lighter on Sphatik so translucency shines)
+    const shade = ctx.createRadialGradient(-r * 0.24, -r * 0.26, r * 0.22, 0, 0, r * 1.06);
     shade.addColorStop(0, 'rgba(255,255,255,0)');
-    shade.addColorStop(0.68, 'rgba(0,0,0,0.06)');
-    shade.addColorStop(1, materialId === 'sphatik' ? 'rgba(62,98,124,0.34)' : 'rgba(0,0,0,0.44)');
+    shade.addColorStop(0.66, 'rgba(0,0,0,0.05)');
+    shade.addColorStop(1, materialId === 'sphatik' ? 'rgba(54,96,128,0.28)' : 'rgba(0,0,0,0.48)');
     ctx.fillStyle = shade;
-    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillRect(-r * 1.2, -r * 1.2, r * 2.4, r * 2.4);
 
-    // 4. Specular highlight tuned to material roughness
-    const specR = materialId === 'sphatik' ? r * 0.34 : r * 0.44;
-    const specGrad = ctx.createRadialGradient(
-      -r * 0.32,
-      -r * 0.34,
-      r * 0.02,
-      -r * 0.28,
-      -r * 0.30,
-      specR
-    );
-    specGrad.addColorStop(0, `rgba(255, 255, 255, ${cfg.specularAlpha})`);
-    specGrad.addColorStop(0.45, `rgba(255, 250, 240, ${cfg.specularAlpha * 0.35})`);
-    specGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = specGrad;
-    ctx.fillRect(-r, -r, r * 2, r * 2);
+    // 4. Specular highlight tuned to authentic roughness
+    if (cfg.specularAlpha > 0.05) {
+      const specR = materialId === 'sphatik' ? r * 0.36 : r * 0.42;
+      const specGrad = ctx.createRadialGradient(
+        -r * 0.32,
+        -r * 0.34,
+        r * 0.02,
+        -r * 0.28,
+        -r * 0.30,
+        specR
+      );
+      specGrad.addColorStop(0, `rgba(255, 255, 255, ${cfg.specularAlpha})`);
+      specGrad.addColorStop(0.45, `rgba(255, 250, 240, ${cfg.specularAlpha * 0.32})`);
+      specGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = specGrad;
+      ctx.fillRect(-r * 1.2, -r * 1.2, r * 2.4, r * 2.4);
+    }
 
-    // Secondary crisp pinpoint glint for Sphatik crystal
+    // Secondary crisp pinpoint crystal glints for Sphatik
     if (materialId === 'sphatik') {
       ctx.beginPath();
-      ctx.ellipse(-r * 0.34, -r * 0.36, r * 0.12, r * 0.07, -Math.PI * 0.25, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.ellipse(-r * 0.36, -r * 0.38, r * 0.14, r * 0.075, -Math.PI * 0.28, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(-r * 0.16, -r * 0.50, r * 0.045, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.fill();
     }
 
-    // 5. Subtle warm rim reflection on lower-right edge
+    // 5. Warm rim reflection on lower-right edge
     ctx.beginPath();
-    ctx.arc(0, 0, r - 1.2, Math.PI * 0.08, Math.PI * 0.56);
+    ctx.arc(0, 0, r - 2.2, Math.PI * 0.06, Math.PI * 0.58);
     ctx.strokeStyle = cfg.rimColor;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = materialId === 'sphatik' ? 3.5 : 2.8;
     ctx.stroke();
 
     // 6. Subtle cord bore indentations at poles
-    ctx.fillStyle = 'rgba(12, 6, 3, 0.45)';
+    ctx.fillStyle = materialId === 'sphatik' ? 'rgba(180, 210, 232, 0.55)' : 'rgba(12, 6, 3, 0.55)';
     ctx.beginPath();
-    ctx.ellipse(0, -r + 2.5, r * 0.14, 3.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(0, r - 2.5, r * 0.14, 3.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -r + 4, r * 0.16, 4.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, r - 4, r * 0.16, 4.8, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
   }
 
   _paintRudrakshaDetail(ctx, r, rng) {
-    // Radial mukhi grooves/ridges curving from pole to pole
-    const mukhiCount = 5 + Math.floor(rng() * 3); // 5-7 visible lobes
-    const phase = (rng() - 0.5) * 0.35;
+    // Deep gnarled Panchamukhi mukhi clefts curving from pole to pole
+    const mukhiCount = 5 + Math.floor(rng() * 2);
+    const phase = (rng() - 0.5) * 0.28;
 
     for (let i = 0; i < mukhiCount; i++) {
       const frac = (i + 0.5) / mukhiCount - 0.5;
-      const bowX = (frac * 1.9 + phase) * r;
-      const jitter = (rng() - 0.5) * 6;
+      const bowX = (frac * 1.95 + phase) * r;
+      const jitterY = (rng() - 0.5) * r * 0.12;
 
-      // Dark mukhi crevice valley
+      // Outer dark crevice shadow
       ctx.beginPath();
-      ctx.moveTo(jitter * 0.3, -r);
-      ctx.quadraticCurveTo(bowX, jitter, -jitter * 0.3, r);
-      ctx.strokeStyle = 'rgba(24, 9, 4, 0.72)';
-      ctx.lineWidth = 2.8 + rng() * 1.4;
+      ctx.moveTo(0, -r * 1.02);
+      ctx.quadraticCurveTo(bowX, jitterY, 0, r * 1.02);
+      ctx.strokeStyle = 'rgba(16, 5, 1, 0.88)';
+      ctx.lineWidth = r * 0.075 + rng() * 2.2;
+      ctx.lineCap = 'round';
       ctx.stroke();
 
-      // Adjacent warm ridge highlight
+      // Raised sunlit ochre ridge flanking the mukhi valley
       ctx.beginPath();
-      ctx.moveTo(jitter * 0.3 + 2, -r);
-      ctx.quadraticCurveTo(bowX + 3.2, jitter, -jitter * 0.3 + 2, r);
-      ctx.strokeStyle = 'rgba(156, 94, 58, 0.36)';
-      ctx.lineWidth = 1.6;
+      ctx.moveTo(3.5, -r * 0.98);
+      ctx.quadraticCurveTo(bowX + r * 0.085, jitterY, 3.5, r * 0.98);
+      ctx.strokeStyle = 'rgba(196, 122, 72, 0.52)';
+      ctx.lineWidth = r * 0.036;
       ctx.stroke();
     }
 
-    // Stippled pores and organic tubercles
-    for (let i = 0; i < 160; i++) {
+    // Brain-like rugose seed ridges & interlocking tubercles
+    for (let i = 0; i < 42; i++) {
+      const a = rng() * Math.PI * 2;
+      const d = Math.sqrt(rng()) * r * 0.86;
+      const x1 = Math.cos(a) * d;
+      const y1 = Math.sin(a) * d;
+      const len = r * (0.10 + rng() * 0.14);
+      const dir = rng() * Math.PI * 2;
+      const x2 = x1 + Math.cos(dir) * len;
+      const y2 = y1 + Math.sin(dir) * len;
+      const cx = (x1 + x2) * 0.5 + (rng() - 0.5) * len * 0.6;
+      const cy = (y1 + y2) * 0.5 + (rng() - 0.5) * len * 0.6;
+
+      // Dark furrow beneath ridge
+      ctx.beginPath();
+      ctx.moveTo(x1 + 1.6, y1 + 1.8);
+      ctx.quadraticCurveTo(cx + 1.6, cy + 1.8, x2 + 1.6, y2 + 1.8);
+      ctx.strokeStyle = 'rgba(18, 6, 2, 0.64)';
+      ctx.lineWidth = r * 0.038;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Warm terracotta raised rugose crest
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(cx, cy, x2, y2);
+      ctx.strokeStyle = 'rgba(178, 106, 60, 0.55)';
+      ctx.lineWidth = r * 0.028;
+      ctx.stroke();
+    }
+
+    // Dense organic warty tubercles & micro-pores
+    for (let i = 0; i < 240; i++) {
       const angle = rng() * Math.PI * 2;
       const dist = Math.sqrt(rng()) * r * 0.94;
       const px = Math.cos(angle) * dist;
       const py = Math.sin(angle) * dist;
-      const pr = 0.8 + rng() * 1.9;
+      const pr = r * (0.016 + rng() * 0.032);
 
-      // Dark pore
-      ctx.fillStyle = `rgba(22, 8, 3, ${0.22 + rng() * 0.36})`;
+      // Deep dark pit/shadow
+      ctx.fillStyle = `rgba(18, 6, 2, ${0.38 + rng() * 0.42})`;
       ctx.beginPath();
-      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.arc(px + 1.2, py + 1.2, pr, 0, Math.PI * 2);
       ctx.fill();
 
-      // Micro tubercle highlight
-      ctx.fillStyle = `rgba(164, 102, 64, ${0.14 + rng() * 0.22})`;
+      // Raised rough seed bump
+      ctx.fillStyle = `rgba(192, 118, 70, ${0.26 + rng() * 0.34})`;
       ctx.beginPath();
-      ctx.arc(px - 0.9, py - 0.9, pr * 0.65, 0, Math.PI * 2);
+      ctx.arc(px - 0.9, py - 0.9, pr * 0.72, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
   _paintTulsiDetail(ctx, r, rng) {
-    // Concentric fine woodgrain rings + gentle undulating fibers
-    const grainOffsetX = (rng() - 0.5) * r * 0.65;
-    const grainOffsetY = (rng() - 0.5) * r * 0.55;
+    // Crisp longitudinal basil-wood fibers & subtle lathe turning rings
+    const tilt = (rng() - 0.5) * 0.16;
+    ctx.save();
+    ctx.rotate(tilt);
 
-    ctx.lineWidth = 1.0;
-    for (let i = 1; i <= 18; i++) {
-      const gr = (i / 18) * r * 1.45;
+    for (let i = -24; i <= 24; i++) {
+      const x = (i / 24) * r * 1.08;
+      const wave = Math.sin(i * 0.45 + rng() * 0.6) * r * 0.07;
       ctx.beginPath();
-      ctx.ellipse(
-        grainOffsetX,
-        grainOffsetY,
-        gr * 0.72,
-        gr * 1.18,
-        (rng() - 0.5) * 0.08,
-        0,
-        Math.PI * 2
-      );
+      ctx.moveTo(x, -r * 1.12);
+      ctx.bezierCurveTo(x + wave, -r * 0.35, x - wave * 0.8, r * 0.35, x + (rng() - 0.5) * 4, r * 1.12);
       ctx.strokeStyle = i % 2 === 0
-        ? `rgba(118, 82, 44, ${0.12 + rng() * 0.10})`
-        : `rgba(242, 220, 186, ${0.10 + rng() * 0.08})`;
+        ? `rgba(116, 78, 38, ${0.22 + rng() * 0.18})`
+        : `rgba(255, 242, 214, ${0.18 + rng() * 0.14})`;
+      ctx.lineWidth = i % 4 === 0 ? 2.1 : 1.2;
       ctx.stroke();
     }
 
-    // Subtle natural wood knots (1-2)
-    const knotCount = 1 + Math.floor(rng() * 2);
-    for (let k = 0; k < knotCount; k++) {
-      const kx = (rng() - 0.5) * r * 0.95;
-      const ky = (rng() - 0.5) * r * 0.95;
-      const kr = 2.6 + rng() * 2.8;
-      const kg = ctx.createRadialGradient(kx, ky, 0.5, kx, ky, kr);
-      kg.addColorStop(0, 'rgba(96, 62, 30, 0.55)');
-      kg.addColorStop(0.6, 'rgba(132, 92, 52, 0.25)');
-      kg.addColorStop(1, 'rgba(132, 92, 52, 0)');
-      ctx.fillStyle = kg;
+    // Fine dark xylem wood-pore flecks (signature of real Tulsi wood)
+    for (let i = 0; i < 85; i++) {
+      const px = (rng() - 0.5) * r * 1.85;
+      const py = (rng() - 0.5) * r * 1.85;
+      const plen = r * (0.04 + rng() * 0.09);
       ctx.beginPath();
-      ctx.ellipse(kx, ky, kr * 1.3, kr * 0.85, rng() * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  _paintChandanDetail(ctx, r, rng) {
-    // Smooth silky oiled sandalwood grain
-    const tilt = (rng() - 0.5) * 0.35;
-    ctx.save();
-    ctx.rotate(tilt);
-    for (let i = -14; i <= 14; i++) {
-      const y = (i / 14) * r;
-      const bend = (rng() - 0.5) * 8;
-      ctx.beginPath();
-      ctx.moveTo(-r * 1.1, y);
-      ctx.quadraticCurveTo(0, y + bend, r * 1.1, y + (rng() - 0.5) * 4);
-      ctx.strokeStyle = i % 3 === 0
-        ? 'rgba(112, 68, 24, 0.14)'
-        : 'rgba(245, 206, 138, 0.10)';
-      ctx.lineWidth = 1.1;
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + (rng() - 0.5) * 1.5, py + plen);
+      ctx.strokeStyle = `rgba(92, 58, 26, ${0.28 + rng() * 0.32})`;
+      ctx.lineWidth = 1.2 + rng() * 0.9;
+      ctx.lineCap = 'round';
       ctx.stroke();
     }
     ctx.restore();
 
-    // Warm golden oiled subsurface sheen
-    const glow = ctx.createRadialGradient(r * 0.18, r * 0.22, r * 0.05, r * 0.18, r * 0.22, r * 0.72);
-    glow.addColorStop(0, 'rgba(255, 210, 118, 0.26)');
-    glow.addColorStop(1, 'rgba(255, 210, 118, 0)');
+    // Organic concentric wood growth knot
+    const kx = (rng() - 0.5) * r * 0.72;
+    const ky = (rng() - 0.5) * r * 0.72;
+    for (let ring = 1; ring <= 4; ring++) {
+      ctx.beginPath();
+      ctx.ellipse(kx, ky, ring * r * 0.045, ring * r * 0.072, tilt, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(102, 66, 30, ${0.42 - ring * 0.07})`;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+  }
+
+  _paintChandanDetail(ctx, r, rng) {
+    // Rich Mysore sandalwood silky cathedral grain bands & amber resin streaks
+    const tilt = (rng() - 0.5) * 0.42;
+    ctx.save();
+    ctx.rotate(tilt);
+
+    for (let i = -20; i <= 20; i++) {
+      const y = (i / 20) * r * 1.08;
+      const arch = Math.sin((i / 20) * Math.PI) * r * 0.22 + (rng() - 0.5) * 8;
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.15, y);
+      ctx.quadraticCurveTo(0, y + arch, r * 1.15, y + (rng() - 0.5) * 6);
+      ctx.strokeStyle = i % 3 === 0
+        ? `rgba(116, 56, 12, ${0.28 + rng() * 0.14})`
+        : i % 3 === 1
+          ? `rgba(255, 212, 128, ${0.22 + rng() * 0.12})`
+          : `rgba(162, 84, 22, ${0.18 + rng() * 0.10})`;
+      ctx.lineWidth = i % 4 === 0 ? 2.8 : 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Warm golden oil-rubbed subsurface heartwood glow
+    const glow = ctx.createRadialGradient(r * 0.18, r * 0.22, r * 0.05, r * 0.18, r * 0.22, r * 0.78);
+    glow.addColorStop(0, 'rgba(255, 216, 118, 0.34)');
+    glow.addColorStop(1, 'rgba(255, 216, 118, 0)');
     ctx.fillStyle = glow;
-    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillRect(-r * 1.1, -r * 1.1, r * 2.2, r * 2.2);
   }
 
   _paintSphatikDetail(ctx, r, rng) {
+    // Translucent refracted white silk cord visible straight through the clear quartz!
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.lineWidth = r * 0.13;
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.quadraticCurveTo(r * 0.08, 0, 0, r);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(130, 172, 200, 0.38)';
+    ctx.lineWidth = r * 0.05;
+    ctx.stroke();
+    ctx.restore();
+
+    // Crisp geometric cut-crystal facets (signature of faceted Sphatik quartz)
+    const facetAngles = [0.2, 1.15, 2.15, 3.2, 4.25, 5.25];
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < facetAngles.length; i++) {
+      const a = facetAngles[i];
+      const fx = Math.cos(a) * r * 0.56;
+      const fy = Math.sin(a) * r * 0.56;
+      if (i === 0) ctx.moveTo(fx, fy);
+      else ctx.lineTo(fx, fy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Radiating facet bevel lines to outer edge
+    for (let i = 0; i < facetAngles.length; i++) {
+      const a = facetAngles[i];
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r * 0.56, Math.sin(a) * r * 0.56);
+      ctx.lineTo(Math.cos(a + 0.12) * r * 0.96, Math.sin(a + 0.12) * r * 0.96);
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.42)' : 'rgba(176, 224, 252, 0.36)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // Bright internal caustic refraction core (lower-right opposite light source)
     const caustic = ctx.createRadialGradient(
       r * 0.28,
@@ -1028,60 +1169,65 @@ export class MalaCanvasEngine {
       r * 0.04,
       r * 0.22,
       r * 0.24,
-      r * 0.62
+      r * 0.64
     );
-    caustic.addColorStop(0.0, 'rgba(255, 255, 255, 0.88)');
-    caustic.addColorStop(0.35, 'rgba(216, 242, 255, 0.52)');
-    caustic.addColorStop(0.75, 'rgba(148, 198, 224, 0.16)');
+    caustic.addColorStop(0.0, 'rgba(255, 255, 255, 0.92)');
+    caustic.addColorStop(0.38, 'rgba(210, 242, 255, 0.56)');
+    caustic.addColorStop(0.76, 'rgba(182, 210, 255, 0.22)');
     caustic.addColorStop(1.0, 'rgba(148, 198, 224, 0)');
     ctx.fillStyle = caustic;
     ctx.fillRect(-r, -r, r * 2, r * 2);
 
-    // Subtle prismatic inner refraction arc
+    // Subtle prismatic quartz dispersion arc
     ctx.beginPath();
-    ctx.arc(r * 0.06, r * 0.06, r * 0.74, Math.PI * 0.05, Math.PI * 0.48);
-    ctx.strokeStyle = 'rgba(210, 238, 255, 0.55)';
-    ctx.lineWidth = 3.2;
+    ctx.arc(r * 0.04, r * 0.04, r * 0.78, Math.PI * 0.04, Math.PI * 0.46);
+    ctx.strokeStyle = 'rgba(202, 240, 255, 0.65)';
+    ctx.lineWidth = 3.8;
     ctx.stroke();
-
-    // Delicate natural quartz crystal veil / micro-inclusions
-    for (let i = 0; i < 6; i++) {
-      const ix = (rng() - 0.5) * r * 0.9;
-      const iy = (rng() - 0.5) * r * 0.9;
-      ctx.beginPath();
-      ctx.ellipse(ix, iy, 3 + rng() * 6, 1.1 + rng() * 1.6, rng() * Math.PI, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-      ctx.fill();
-    }
+    ctx.beginPath();
+    ctx.arc(r * 0.04, r * 0.04, r * 0.84, Math.PI * 0.12, Math.PI * 0.40);
+    ctx.strokeStyle = 'rgba(232, 206, 255, 0.38)';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
   }
 
   _paintKamalGattaDetail(ctx, r, rng) {
-    // Fine longitudinal lotus seed striations
-    for (let i = -5; i <= 5; i++) {
-      const x = (i / 5) * r * 0.78;
+    // Bold longitudinal lotus-seed coat cracks & striations with pale weathered edges
+    for (let i = -6; i <= 6; i++) {
+      const x = (i / 6) * r * 0.82;
+      const jitterX = (rng() - 0.5) * 5;
       ctx.beginPath();
-      ctx.moveTo(x * 0.25, -r);
-      ctx.quadraticCurveTo(x, 0, x * 0.25, r);
-      ctx.strokeStyle = 'rgba(16, 8, 5, 0.34)';
-      ctx.lineWidth = 1.2;
+      ctx.moveTo(x * 0.22, -r * 1.02);
+      ctx.quadraticCurveTo(x + jitterX, 0, x * 0.22, r * 1.02);
+      ctx.strokeStyle = 'rgba(12, 5, 3, 0.68)';
+      ctx.lineWidth = i % 2 === 0 ? 2.4 : 1.5;
       ctx.stroke();
+
+      if (i % 2 === 0) {
+        ctx.beginPath();
+        ctx.moveTo(x * 0.22 + 2, -r * 0.96);
+        ctx.quadraticCurveTo(x + jitterX + 2.4, 0, x * 0.22 + 2, r * 0.96);
+        ctx.strokeStyle = 'rgba(156, 114, 86, 0.36)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
     }
 
-    // Matte micro-dimples across the dark lotus seed shell
-    for (let i = 0; i < 65; i++) {
+    // Natural dry lotus-nut shell micro-pitting
+    for (let i = 0; i < 110; i++) {
       const angle = rng() * Math.PI * 2;
-      const dist = Math.sqrt(rng()) * r * 0.9;
+      const dist = Math.sqrt(rng()) * r * 0.92;
       const px = Math.cos(angle) * dist;
       const py = Math.sin(angle) * dist;
-      const pr = 1.0 + rng() * 1.7;
-      ctx.fillStyle = 'rgba(14, 7, 4, 0.34)';
+      const pr = r * (0.015 + rng() * 0.026);
+      ctx.fillStyle = `rgba(12, 5, 3, ${0.42 + rng() * 0.30})`;
       ctx.beginPath();
       ctx.arc(px, py, pr, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = 'rgba(116, 84, 68, 0.16)';
+      ctx.fillStyle = 'rgba(148, 108, 84, 0.26)';
       ctx.beginPath();
-      ctx.arc(px - 0.7, py - 0.7, pr * 0.55, 0, Math.PI * 2);
+      ctx.arc(px - 0.9, py - 0.9, pr * 0.55, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -1421,7 +1567,13 @@ export class MalaCanvasEngine {
 
       // Smooth scale taper & edge alpha fade
       const taper = clamp(1 - distFromCenter * 0.032, 0.84, 1.0);
-      const edgeAlpha = clamp(1 - Math.max(0, Math.abs(u - 0.5) - 0.36) / 0.16, 0, 1);
+      let edgeAlpha = clamp(1 - Math.max(0, Math.abs(u - 0.5) - 0.34) / 0.16, 0, 1);
+      // Dissolve beads smoothly behind top counter and bottom quick-action bar
+      if (this.height > 200) {
+        const topFade = clamp((pt.y - this.height * 0.09) / (this.height * 0.11), 0, 1);
+        const botFade = clamp((this.height * 0.91 - pt.y) / (this.height * 0.11), 0, 1);
+        edgeAlpha *= Math.min(topFade, botFade);
+      }
       if (edgeAlpha <= 0.01) continue;
 
       const beadGlobalIdx = this.totalBeadOffset + relIdx;

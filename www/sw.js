@@ -3,7 +3,7 @@
  * Precaches all local app assets; skips interception on Android WebViewAssetLoader host.
  */
 
-const CACHE_NAME = 'bhakti-mala-v0.3.1';
+const CACHE_NAME = 'bhakti-mala-v0.4.0';
 
 const PRECACHE_URLS = [
   './',
@@ -22,19 +22,19 @@ const PRECACHE_URLS = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './audio/credits.json',
-  './audio/bell_tap.mp3',
-  './audio/bell_quarter.mp3',
-  './audio/bell_mala.mp3',
-  './audio/bell_bg.mp3',
-  './audio/om_tap.mp3',
-  './audio/om_bg.mp3',
-  './audio/bg_shiva_vocal.mp3',
-  './audio/bg_gayatri.mp3',
-  './audio/bg_mahamrityunjaya.mp3',
-  './audio/bg_guru_stotram.mp3',
-  './audio/bg_samaveda.mp3',
-  './audio/bg_singing_bowl.mp3',
-  './audio/bowl_tap.mp3',
+  './audio/bell_tap.ogg',
+  './audio/bell_quarter.ogg',
+  './audio/bell_mala.ogg',
+  './audio/bell_bg.ogg',
+  './audio/om_tap.ogg',
+  './audio/om_bg.ogg',
+  './audio/bg_shiva_vocal.ogg',
+  './audio/bg_gayatri.ogg',
+  './audio/bg_mahamrityunjaya.ogg',
+  './audio/bg_guru_stotram.ogg',
+  './audio/bg_samaveda.ogg',
+  './audio/bg_singing_bowl.ogg',
+  './audio/bowl_tap.ogg',
 ];
 
 function isAndroidAssetHost(url) {

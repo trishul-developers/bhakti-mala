@@ -49,6 +49,13 @@
         <div id="sessionPaceDisplay" class="session-pace" data-i18n="tap_to_chant">Tap or glide bead</div>
       </section>
 
+      <!-- Floating Auto-Chant BPM Pill (visible only during Auto-Chant) -->
+      <div id="autoChantPill" class="auto-chant-pill" role="group" aria-label="Auto-Chant Pace" hidden>
+        <button id="btnAutoBpmMinus" class="auto-bpm-btn" type="button" aria-label="Slower">−</button>
+        <span id="autoBpmLive" class="auto-bpm-val">40 BPM</span>
+        <button id="btnAutoBpmPlus" class="auto-bpm-btn" type="button" aria-label="Faster">+</button>
+      </div>
+
       <!-- Compact Floating Quick Actions -->
       <div class="quick-actions" role="toolbar" aria-label="Japa quick actions">
         <button id="btnUndo" class="quick-btn" type="button" data-i18n-aria="action_undo" title="Undo">
@@ -265,7 +272,7 @@
 
       <div class="studio-section">
         <h3 class="section-label" data-i18n="section_sound_mode">Bead Sound</h3>
-        <div class="segmented-row">
+        <div class="segmented-grid">
           <button class="seg-btn is-active" type="button" data-sound-mode="bead" data-i18n="sound_bead">Wood</button>
           <button class="seg-btn" type="button" data-sound-mode="om" data-i18n="sound_om">Quick Om</button>
           <button class="seg-btn" type="button" data-sound-mode="bell" data-i18n="sound_bell">Quick Bell</button>
@@ -274,39 +281,41 @@
         </div>
       </div>
 
-      <div class="studio-section">
+      <div class="studio-section settings-list">
         <label class="slider-row">
-          <span data-i18n="label_volume">Sound Volume</span>
+          <span class="slider-label-row"><span data-i18n="label_volume">Tap Volume</span><output id="volumeValue" class="slider-output">75%</output></span>
           <input id="volumeSlider" type="range" min="0" max="1" step="0.05" value="0.75">
         </label>
-      </div>
 
-      <div class="studio-section settings-list">
         <label class="toggle-row">
-          <span data-i18n="label_tanpura_drone">Tanpura Drone</span>
+          <span data-i18n="label_tanpura_drone">BG Music &amp; Chants</span>
           <input id="studioDroneToggle" class="m3-switch" type="checkbox">
         </label>
-        <label class="select-row">
-          <span data-i18n="label_shruti">Shruti Pitch</span>
-          <select id="shrutiSelect">
-            <optgroup label="Sacred Chants &amp; Sanctum">
-              <option value="bell_bg">Temple Bell (Sanctum)</option>
-              <option value="om_bg">Sustained Om (Dhyana)</option>
-              <option value="bg_shiva_vocal">Om Namah Shivaya (Female)</option>
-              <option value="bg_gayatri">Gayatri Mantra (Vedic)</option>
-              <option value="bg_mahamrityunjaya">Mahamrityunjaya (Vedic)</option>
-              <option value="bg_guru_stotram">Guru Stotram (Sanskrit)</option>
-              <option value="bg_samaveda">Samaveda Chant (Vedic)</option>
-              <option value="bg_singing_bowl">Tibetan Singing Bowl</option>
-            </optgroup>
-            <optgroup label="Tanpura Drones">
-              <option value="C3">Tanpura C3 (Safed 1)</option>
-              <option value="C#3">Tanpura C#3 (Kali 1)</option>
-              <option value="D3">Tanpura D3 (Safed 2)</option>
-              <option value="G2">Tanpura G2 (Mandra Pa)</option>
-            </optgroup>
-          </select>
+
+        <label class="slider-row">
+          <span class="slider-label-row"><span data-i18n="label_bg_volume">BG Music Volume</span><output id="bgVolumeValue" class="slider-output">65%</output></span>
+          <input id="bgVolumeSlider" type="range" min="0" max="1" step="0.05" value="0.65">
         </label>
+
+        <div class="bg-track-picker">
+          <span class="section-label" data-i18n="label_shruti">Background Soundtrack</span>
+          <div id="bgTrackGrid" class="bg-track-grid" role="radiogroup" aria-label="Background Soundtrack"></div>
+          <select id="shrutiSelect" class="sr-only" aria-hidden="true" tabindex="-1">
+            <option value="bell_bg">Temple Bell (Sanctum)</option>
+            <option value="om_bg">Sustained Om (Dhyana)</option>
+            <option value="bg_shiva_vocal">Om Namah Shivaya (Female)</option>
+            <option value="bg_gayatri">Gayatri Mantra (Vedic)</option>
+            <option value="bg_mahamrityunjaya">Mahamrityunjaya (Vedic)</option>
+            <option value="bg_guru_stotram">Guru Stotram (Sanskrit)</option>
+            <option value="bg_samaveda">Samaveda Chant (Vedic)</option>
+            <option value="bg_singing_bowl">Tibetan Singing Bowl</option>
+            <option value="C3">Tanpura C3 (Safed 1)</option>
+            <option value="C#3">Tanpura C#3 (Kali 1)</option>
+            <option value="D3">Tanpura D3 (Safed 2)</option>
+            <option value="G2">Tanpura G2 (Mandra Pa)</option>
+          </select>
+        </div>
+
         <label class="toggle-row">
           <span data-i18n="label_haptics">Tactile Haptics</span>
           <input id="hapticsToggle" class="m3-switch" type="checkbox" checked>
@@ -508,12 +517,12 @@
         </label>
 
         <label class="slider-row">
-          <span data-i18n="label_debounce">Min Tap Debounce (ms)</span>
+          <span class="slider-label-row"><span data-i18n="label_debounce">Min Tap Debounce</span><output id="debounceValue" class="slider-output">120 ms</output></span>
           <input id="debounceSlider" type="range" min="0" max="500" step="20" value="120">
         </label>
 
         <label class="slider-row">
-          <span data-i18n="label_auto_chant_bpm">Auto-Chant Pace (BPM)</span>
+          <span class="slider-label-row"><span data-i18n="label_auto_chant_bpm">Auto-Chant Pace</span><output id="autoChantBpmValue" class="slider-output">40 BPM</output></span>
           <input id="autoChantBpmSlider" type="range" min="15" max="120" step="1" value="40">
         </label>
 
@@ -526,7 +535,7 @@
       <details id="audioCreditsAccordion" class="credits-accordion">
         <summary class="credits-summary">
           <span data-i18n="section_about_credits">About &amp; Audio Credits</span>
-          <span class="version-pill">v0.3.1</span>
+          <span class="version-pill">v0.4.0</span>
         </summary>
         <p class="credits-note" data-i18n="credits_offline_note">100% offline, zero permissions. Tap any source to copy its link.</p>
         <div id="audioCreditsList" class="credits-list" role="list"></div>

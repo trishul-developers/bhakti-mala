@@ -190,6 +190,7 @@ function syncAudioConfig() {
   audio.setConfig({
     soundMode: engineMode,
     volume: Number(getSetting('volume', 0.75)),
+    bgVolume: Number(getSetting('bgVolume', 0.65)),
     beadMaterial: getSetting('beadMaterial', 'rudraksha'),
     droneEnabled: Boolean(getSetting('droneEnabled', false)),
     droneShruti: getSetting('shruti', 'bell_bg'),
@@ -267,8 +268,14 @@ function releaseKeepScreenOn() {
 }
 
 function syncBackIntercept() {
-  const anyOverlayOpen = Boolean(activeSheetId || dhyanaActive || isConfirmModalOpen());
+  const modalOrSheet = Boolean(activeSheetId || isConfirmModalOpen());
+  const anyOverlayOpen = Boolean(modalOrSheet || dhyanaActive);
   setBackInterceptEnabled(anyOverlayOpen);
+  if (modalOrSheet) {
+    setVolumeCountMode('off');
+  } else {
+    setVolumeCountMode(getSetting('volumeKeyMode', 'both_plus'));
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -285,6 +292,7 @@ function applyTheme(themeId) {
   document.documentElement.dataset.theme = resolvedId;
 
   const isDark = Boolean(meta.isDark);
+  document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
   const bgHex = meta.bg || '#000000';
   setSystemBarTheme(isDark, bgHex);
   canvas?.setTheme(resolvedId);
@@ -536,12 +544,30 @@ function scheduleNextAutoChant() {
   }, waitMs);
 }
 
+function syncAutoChantUi() {
+  const btn = byId('btnAutoChant');
+  const pill = byId('autoChantPill');
+  const live = byId('autoBpmLive');
+  const bpm = Number(getSetting('autoChantBpm', 40)) || 40;
+  if (live) live.textContent = `${bpm} BPM`;
+  if (pill) pill.hidden = !autoChantActive;
+  if (btn) {
+    const svg = btn.querySelector('svg');
+    if (svg) {
+      svg.innerHTML = autoChantActive
+        ? '<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/>'
+        : '<polygon points="8,5 19,12 8,19" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>';
+    }
+  }
+}
+
 function startAutoChant() {
   if (autoChantActive) return;
   autoChantActive = true;
   touchActivity();
   audio?.unlock();
   updateHud();
+  syncAutoChantUi();
   scheduleNextAutoChant();
   showToast(`Auto-chant (${getSetting('autoChantBpm', 40)} BPM)`);
 }
@@ -552,6 +578,7 @@ function stopAutoChant(silent = false) {
   clearTimeout(autoChantTimerId);
   autoChantTimerId = null;
   updateHud();
+  syncAutoChantUi();
   if (wasActive && !silent) {
     showToast('Auto-chant paused');
   }
@@ -676,14 +703,18 @@ function bindDhyanaVeil() {
   if (veil) {
     veil.addEventListener('pointerdown', (e) => {
       if (exitBtn && (e.target === exitBtn || exitBtn.contains(e.target))) return;
+      const w = window.innerWidth || 0;
+      if (w > 120 && (e.clientX < 18 || e.clientX > w - 18)) return;
       handleChant(e.clientX, e.clientY);
     });
   }
 
   if (exitBtn) {
-    exitBtn.addEventListener('pointerdown', startDhyanaExitHold);
+    exitBtn.addEventListener('pointerdown', (e) => {
+      try { if (e.pointerId !== undefined) exitBtn.setPointerCapture(e.pointerId); } catch {}
+      startDhyanaExitHold(e);
+    });
     exitBtn.addEventListener('pointerup', cancelDhyanaExitHold);
-    exitBtn.addEventListener('pointerleave', cancelDhyanaExitHold);
     exitBtn.addEventListener('pointercancel', cancelDhyanaExitHold);
     exitBtn.addEventListener('click', (e) => e.stopPropagation());
     exitBtn.addEventListener('keydown', (e) => {
@@ -1113,14 +1144,70 @@ function renderStudioSheet() {
     btn.classList.toggle('is-active', btn.dataset.soundMode === soundMode);
   });
 
+  const vol = Number(getSetting('volume', 0.75));
   const volSlider = byId('volumeSlider');
-  if (volSlider) volSlider.value = String(getSetting('volume', 0.75));
+  if (volSlider) volSlider.value = String(vol);
+  const volOut = byId('volumeValue');
+  if (volOut) volOut.textContent = `${Math.round(vol * 100)}%`;
+
+  const bgVol = Number(getSetting('bgVolume', 0.65));
+  const bgVolSlider = byId('bgVolumeSlider');
+  if (bgVolSlider) bgVolSlider.value = String(bgVol);
+  const bgVolOut = byId('bgVolumeValue');
+  if (bgVolOut) bgVolOut.textContent = `${Math.round(bgVol * 100)}%`;
 
   const droneToggle = byId('studioDroneToggle');
   if (droneToggle) droneToggle.checked = Boolean(getSetting('droneEnabled', false));
 
+  const currentShruti = getSetting('shruti', 'bell_bg');
   const shrutiSelect = byId('shrutiSelect');
-  if (shrutiSelect) shrutiSelect.value = getSetting('shruti', 'bell_bg');
+  if (shrutiSelect) shrutiSelect.value = currentShruti;
+
+  const bgTrackGrid = byId('bgTrackGrid');
+  if (bgTrackGrid) {
+    const BG_TRACKS = [
+      { id: 'bell_bg', title: 'Temple Bell', sub: 'Bronze Sanctum' },
+      { id: 'om_bg', title: 'Sustained Om', sub: 'Deep Dhyana' },
+      { id: 'bg_shiva_vocal', title: 'Om Namah Shivaya', sub: 'Devotional Vocal' },
+      { id: 'bg_gayatri', title: 'Gayatri Mantra', sub: 'Vedic Svara' },
+      { id: 'bg_mahamrityunjaya', title: 'Mahamrityunjaya', sub: 'Vedic Svara' },
+      { id: 'bg_guru_stotram', title: 'Guru Stotram', sub: 'Sanskrit Chant' },
+      { id: 'bg_samaveda', title: 'Samaveda Chant', sub: 'Aajya Stotram' },
+      { id: 'bg_singing_bowl', title: 'Singing Bowl', sub: 'Tibetan Sustain' },
+      { id: 'C3', title: 'Tanpura C3', sub: 'Safed 1 Drone' },
+      { id: 'C#3', title: 'Tanpura C#3', sub: 'Kali 1 Drone' },
+      { id: 'D3', title: 'Tanpura D3', sub: 'Safed 2 Drone' },
+      { id: 'G2', title: 'Tanpura G2', sub: 'Mandra Pa' },
+    ];
+    bgTrackGrid.textContent = '';
+    for (const tr of BG_TRACKS) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'bg-track-card' + (tr.id === currentShruti ? ' is-active' : '');
+      card.setAttribute('role', 'radio');
+      card.setAttribute('aria-checked', tr.id === currentShruti ? 'true' : 'false');
+      const t = document.createElement('span');
+      t.className = 'bg-track-title';
+      t.textContent = tr.title;
+      const s = document.createElement('span');
+      s.className = 'bg-track-sub';
+      s.textContent = tr.sub;
+      card.append(t, s);
+      card.addEventListener('click', () => {
+        updateSetting('shruti', tr.id);
+        updateSetting('droneEnabled', true);
+        if (shrutiSelect) shrutiSelect.value = tr.id;
+        audio?.unlock();
+        syncAudioConfig();
+        audio?.setDrone(true, tr.id);
+        if (getSetting('hapticsEnabled', true)) haptic('bead');
+        renderStudioSheet();
+        updateHud();
+        showToast(`BG Audio: ${tr.title}`);
+      });
+      bgTrackGrid.appendChild(card);
+    }
+  }
 
   const hapticsToggle = byId('hapticsToggle');
   if (hapticsToggle) hapticsToggle.checked = Boolean(getSetting('hapticsEnabled', true));
@@ -1168,9 +1255,23 @@ function bindStudioControls() {
 
   byId('volumeSlider')?.addEventListener('input', (e) => {
     const vol = Math.min(1, Math.max(0, Number(e.target.value) || 0));
+    const volOut = byId('volumeValue');
+    if (volOut) volOut.textContent = `${Math.round(vol * 100)}%`;
     if (state) {
       state.settings = state.settings || {};
       state.settings.volume = vol;
+      scheduleSaveState(state, 400);
+    }
+    syncAudioConfig();
+  });
+
+  byId('bgVolumeSlider')?.addEventListener('input', (e) => {
+    const bgVol = Math.min(1, Math.max(0, Number(e.target.value) || 0));
+    const bgOut = byId('bgVolumeValue');
+    if (bgOut) bgOut.textContent = `${Math.round(bgVol * 100)}%`;
+    if (state) {
+      state.settings = state.settings || {};
+      state.settings.bgVolume = bgVol;
       scheduleSaveState(state, 400);
     }
     syncAudioConfig();
@@ -1506,6 +1607,8 @@ function bindSettingsControls() {
   });
 
   byId('debounceSlider')?.addEventListener('input', (e) => {
+    const debOut = byId('debounceValue');
+    if (debOut) debOut.textContent = `${Number(e.target.value) || 0} ms`;
     const ms = Math.max(0, Math.min(500, Number(e.target.value) || 0));
     if (state) {
       state.settings = state.settings || {};
@@ -1515,6 +1618,10 @@ function bindSettingsControls() {
   });
 
   byId('autoChantBpmSlider')?.addEventListener('input', (e) => {
+    const bpmOut = byId('autoChantBpmValue');
+    if (bpmOut) bpmOut.textContent = `${Number(e.target.value) || 40} BPM`;
+    const liveOut = byId('autoBpmLive');
+    if (liveOut) liveOut.textContent = `${Number(e.target.value) || 40} BPM`;
     const bpm = Math.max(15, Math.min(120, Number(e.target.value) || 40));
     if (state) {
       state.settings = state.settings || {};
@@ -1548,9 +1655,73 @@ function bindSettingsControls() {
 
 function bindQuickControls() {
   byId('btnUndo')?.addEventListener('click', handleUndo);
-  byId('btnInstantMala')?.addEventListener('click', handleInstantMala);
+  byId('btnInstantMala')?.addEventListener('click', () => {
+    openConfirmModal(
+      'Log +1 Completed Mala?',
+      `Add 1 full mala (${getBeadsPerMala()} beads) to today\'s count?`,
+      () => handleInstantMala()
+    );
+  });
   byId('btnAutoChant')?.addEventListener('click', toggleAutoChant);
-  byId('btnDroneToggle')?.addEventListener('click', toggleDrone);
+
+  // Tap BG Audio toggles playback; long-press (450ms) jumps straight to BG Soundtrack picker
+  const droneBtn = byId('btnDroneToggle');
+  if (droneBtn) {
+    let droneHoldTimer = null;
+    let droneLongPressed = false;
+    droneBtn.addEventListener('pointerdown', () => {
+      droneLongPressed = false;
+      clearTimeout(droneHoldTimer);
+      droneHoldTimer = setTimeout(() => {
+        droneLongPressed = true;
+        if (getSetting('hapticsEnabled', true)) haptic('bead');
+        openSheet('sheetStudio');
+        setTimeout(() => {
+          byId('bgTrackGrid')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+      }, 450);
+    });
+    const clearDroneHold = () => clearTimeout(droneHoldTimer);
+    droneBtn.addEventListener('pointerup', clearDroneHold);
+    droneBtn.addEventListener('pointercancel', clearDroneHold);
+    droneBtn.addEventListener('pointerleave', clearDroneHold);
+    droneBtn.addEventListener('click', () => {
+      if (droneLongPressed) {
+        droneLongPressed = false;
+        return;
+      }
+      toggleDrone();
+    });
+  }
+
+  // Floating Auto-Chant live BPM +/- pill
+  const stepAutoBpm = (delta) => {
+    const cur = Number(getSetting('autoChantBpm', 40)) || 40;
+    const next = Math.min(120, Math.max(15, cur + delta));
+    updateSetting('autoChantBpm', next);
+    const slider = byId('autoChantBpmSlider');
+    if (slider) slider.value = String(next);
+    const out = byId('autoChantBpmValue');
+    if (out) out.textContent = `${next} BPM`;
+    syncAutoChantUi();
+  };
+  byId('btnAutoBpmMinus')?.addEventListener('click', () => stepAutoBpm(-5));
+  byId('btnAutoBpmPlus')?.addEventListener('click', () => stepAutoBpm(5));
+
+  // Swipe-down-to-close on bottom sheet handle bars
+  document.querySelectorAll('.sheet-handle-bar').forEach((bar) => {
+    let startY = null;
+    bar.addEventListener('pointerdown', (e) => {
+      startY = e.clientY;
+    });
+    bar.addEventListener('pointerup', (e) => {
+      if (startY !== null && e.clientY - startY > 42) {
+        closeAllSheets();
+      }
+      startY = null;
+    });
+    bar.addEventListener('pointercancel', () => { startY = null; });
+  });
 
   byId('btnResetBead')?.addEventListener('click', () => {
     openConfirmModal(
@@ -1573,7 +1744,10 @@ function bindQuickControls() {
   byId('confirmCancel')?.addEventListener('click', closeConfirmModal);
 }
 
+let lastDhyanaBackAt = 0;
+
 function handleVolumeKey(dir) {
+  if (activeSheetId || isConfirmModalOpen()) return false;
   const mode = getSetting('volumeKeyMode', 'both_plus');
   if (mode === 'both_plus') {
     if (dir === 'up' || dir === 'down') {
@@ -1599,7 +1773,14 @@ function handleBackPressed() {
     return true;
   }
   if (dhyanaActive) {
-    exitDhyanaVeil();
+    const now = Date.now();
+    if (now - lastDhyanaBackAt < 1500) {
+      lastDhyanaBackAt = 0;
+      exitDhyanaVeil();
+    } else {
+      lastDhyanaBackAt = now;
+      showToast('Swipe back again to exit Dhyana', 1500);
+    }
     return true;
   }
   if (activeSheetId) {
@@ -1658,9 +1839,8 @@ function handleResume() {
     canvas?.resume();
   }
   if (dhyanaActive) setScreenDimmed(true);
-  if (getSetting('droneEnabled', false)) {
-    audio?.resume();
-  }
+  audio?.resume();
+  touchActivity();
   updateHud();
 }
 
@@ -1748,6 +1928,22 @@ function initApp() {
   bindSettingsControls();
   bindKeyboardShortcuts();
   bindLifecycleHygiene();
+
+  audio?.preloadRawDefaults();
+  syncAutoChantUi();
+
+  // Wire Android AudioFocus & edge-to-edge Safe Area Insets hooks
+  if (typeof window !== 'undefined') {
+    window.BhaktiMalaHost = window.BhaktiMalaHost || {};
+    window.BhaktiMalaHost.onAudioFocus = (focusState) => {
+      audio?.onAudioFocus?.(focusState);
+    };
+    window.BhaktiMalaHost.setSafeAreaInsets = (topPx, bottomPx) => {
+      const root = document.documentElement;
+      if (Number.isFinite(Number(topPx))) root.style.setProperty('--safe-top', `${Math.max(0, Number(topPx))}px`);
+      if (Number.isFinite(Number(bottomPx))) root.style.setProperty('--safe-bottom', `${Math.max(0, Number(bottomPx))}px`);
+    };
+  }
 
   updateHud();
   registerPwaServiceWorker();

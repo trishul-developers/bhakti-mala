@@ -10,7 +10,7 @@
       "license": "Free Art License",
       "licenseNotes": "Mastered to -22 LUFS for seamless meditation loop",
       "sourceDisplay": "commons.wikimedia.org/wiki/File:Gayatri_Mantra_as_it_is.ogg",
-      "file": "audio/bg_gayatri.mp3"
+      "file": "audio/bg_gayatri.ogg"
     },
     {
       "id": "bg_mahamrityunjaya",
@@ -20,7 +20,7 @@
       "license": "Free Art License",
       "licenseNotes": "Mastered to -22 LUFS for seamless meditation loop",
       "sourceDisplay": "commons.wikimedia.org/wiki/File:Mrityunjaya.ogg",
-      "file": "audio/bg_mahamrityunjaya.mp3"
+      "file": "audio/bg_mahamrityunjaya.ogg"
     },
     {
       "id": "bg_guru_stotram",
@@ -30,7 +30,7 @@
       "license": "CC0 1.0",
       "licenseNotes": "Public Domain excerpt mastered to -22 LUFS",
       "sourceDisplay": "commons.wikimedia.org/wiki/File:Sanskrit_Chanting_Guru_Stotram.ogg",
-      "file": "audio/bg_guru_stotram.mp3"
+      "file": "audio/bg_guru_stotram.ogg"
     },
     {
       "id": "bg_shiva_vocal",
@@ -40,7 +40,7 @@
       "license": "Original",
       "licenseNotes": "Madhya Saptak female devotional chant over C# Tanpura",
       "sourceDisplay": "trishul-dev.com",
-      "file": "audio/bg_shiva_vocal.mp3"
+      "file": "audio/bg_shiva_vocal.ogg"
     },
     {
       "id": "bell_sanctum",
@@ -50,7 +50,7 @@
       "license": "Original",
       "licenseNotes": "Quick 0.5s tap, 2.6s quarter chime, 7.0s mala bell, 16s sanctum loop",
       "sourceDisplay": "trishul-dev.com",
-      "file": "audio/bell_bg.mp3"
+      "file": "audio/bell_bg.ogg"
     },
     {
       "id": "om_pranava",
@@ -60,7 +60,7 @@
       "license": "Original",
       "licenseNotes": "Quick 0.77s Om tap and gentle breathing Om background loop",
       "sourceDisplay": "trishul-dev.com",
-      "file": "audio/om_bg.mp3"
+      "file": "audio/om_bg.ogg"
     },
     {
       "id": "procedural_engine",
@@ -80,7 +80,7 @@
       "license": "CC-BY 4.0",
       "licenseNotes": "18s seamless loop mastered to -23 LUFS",
       "sourceDisplay": "commons.wikimedia.org/wiki/File:The_sound_of_a_singing_bowl.wav",
-      "file": "audio/bg_singing_bowl.mp3"
+      "file": "audio/bg_singing_bowl.ogg"
     },
     {
       "id": "bowl_tap",
@@ -90,7 +90,7 @@
       "license": "CC BY-SA 4.0",
       "licenseNotes": "0.65s warm strike mastered to -16 LUFS",
       "sourceDisplay": "commons.wikimedia.org/wiki/File:Tibetan_Singing_Bowl_hit_11inch.flac",
-      "file": "audio/bowl_tap.mp3"
+      "file": "audio/bowl_tap.ogg"
     },
     {
       "id": "bg_samaveda",
@@ -100,7 +100,7 @@
       "license": "CC BY-SA 4.0",
       "licenseNotes": "32s meditative Vedic excerpt mastered to -22 LUFS",
       "sourceDisplay": "commons.wikimedia.org/wiki/File:आज्यस्तोत्रम्_(तृतीयम्)_Aajya_stotram_(_III).ogg",
-      "file": "audio/bg_samaveda.mp3"
+      "file": "audio/bg_samaveda.ogg"
     }
   ]
 }

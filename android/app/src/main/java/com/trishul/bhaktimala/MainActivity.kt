@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -55,7 +58,7 @@ class MainActivity : Activity() {
         private const val REQ_EXPORT_FILE = 1001
         private const val REQ_IMPORT_JSON = 1002
         private const val MAX_IMPORT_BYTES = 2 * 1024 * 1024 // 2 MB
-        private const val VOLUME_DEBOUNCE_MS = 140L
+        private const val VOLUME_DEBOUNCE_MS = 40L
         private const val PENDING_EXPORT_FILE = "pending_export.tmp"
     }
 
@@ -78,6 +81,21 @@ class MainActivity : Activity() {
     private var pendingExportContent: String? = null
     private var backInvokedCallback: OnBackInvokedCallback? = null
     private var backCallbackRegistered: Boolean = false
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var lastSafeTopDp: Int = 0
+    private var lastSafeBottomDp: Int = 0
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        val state = when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> "loss"
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> "transient"
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> "duck"
+            AudioManager.AUDIOFOCUS_GAIN -> "gain"
+            else -> return@OnAudioFocusChangeListener
+        }
+        evalJs("window.BhaktiMalaHost?.onAudioFocus?.('$state')")
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,6 +116,8 @@ class MainActivity : Activity() {
             }
         }
 
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         configureEdgeToEdge()
         setContentView(rootContainer)
         restorePersistedSystemBarTheme()
@@ -111,11 +131,61 @@ class MainActivity : Activity() {
                 val bars = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                lastSafeTopDp = (bars.top / density + 0.5f).toInt()
+                lastSafeBottomDp = (bars.bottom / density + 0.5f).toInt()
+                // Keep horizontal cutout padding native; let top/bottom bleed seamlessly into WebView
+                view.setPadding(bars.left, 0, bars.right, 0)
+                pushSafeAreaInsetsToWeb()
                 WindowInsets.CONSUMED
             }
         } else {
             rootContainer.fitsSystemWindows = true
+        }
+    }
+
+    private fun pushSafeAreaInsetsToWeb() {
+        evalJs("window.BhaktiMalaHost?.setSafeAreaInsets?.($lastSafeTopDp, $lastSafeBottomDp)")
+    }
+
+    private fun requestAppAudioFocus() {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(true)
+                    .setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
+                    .build()
+                    .also { audioFocusRequest = it }
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    audioFocusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun abandonAppAudioFocus() {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusChangeListener)
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -305,6 +375,11 @@ class MainActivity : Activity() {
                     ByteArrayInputStream(ByteArray(0))
                 )
             }
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            super.onPageFinished(view, url)
+            pushSafeAreaInsetsToWeb()
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -627,6 +702,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        abandonAppAudioFocus()
         applyKeepScreenOnFlag(false)
         applyScreenBrightness(false)
         webView?.evaluateJavascript("window.BhaktiMalaHost?.onLifecycle('pause')", null)
@@ -644,6 +720,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        requestAppAudioFocus()
+        pushSafeAreaInsetsToWeb()
         if (webViewPaused) {
             webView?.resumeTimers()
             webView?.onResume()
@@ -661,6 +739,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        abandonAppAudioFocus()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallbackRegistered) {
             backInvokedCallback?.let { callback ->
                 onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
