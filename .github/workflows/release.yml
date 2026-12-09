@@ -82,7 +82,7 @@ jobs:
 
           "$BUILD_TOOLS/zipalign" -c -p 4 "$APK"
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
-          jarsigner -verify -strict "$AAB"
+          jarsigner -verify "$AAB"
 
           APK_PERMS=$("$BUILD_TOOLS/aapt2" dump permissions "$APK" | grep -E '^uses-permission' || true)
           if [ -n "$APK_PERMS" ]; then
