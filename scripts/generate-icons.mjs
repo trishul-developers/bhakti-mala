@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
  * Zero-dependency 4x supersampled PNG icon generator for Bhakti Mala.
- * Generates PWA icons, store icon, and Android mipmap launcher icons
- * using pure Node.js (`node:zlib`, `node:fs`, `node:path`).
+ * Renders the Trishul Developers + Bhakti Mala fusion emblem (official Trishul
+ * trident SVG geometry encircled by a 12-bead sacred japa mala ring & Sumeru
+ * bead on a deep temple maroon/obsidian backdrop) matching ic_launcher_foreground.xml.
+ * Uses pure Node.js (`node:zlib`, `node:fs`, `node:path`).
  */
 
 import fs from 'node:fs';
@@ -12,6 +14,11 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
+
+// Official Trishul Developers brand trident path (viewBox 0 0 64 64)
+// Sourced verbatim from trishul-developers/trishul-dev/public/favicon.svg
+const TRISHUL_PATH_D =
+  'M57 24.6C54 17.4 44.8 8.7 44.8 8.7s3 7.4.8 17.3l3.5-3s3.3 1.4 3.7 5c.5 4.4-2 10.6-2 10.6s-5.5-1.7-13.9-1.6l-3-19.6l7.2 4.7L32 2l-9 19.9l7.2-4.7l-3 19.6c-8.4-.1-13.9 1.6-13.9 1.6s-2.5-6.2-2-10.6c.4-3.5 3.7-5 3.7-5l3.5 3c-2.2-9.8.8-17.3.8-17.3S10 17.4 7 24.6C3.9 32 2 40.8 2 40.8l6.4 5.9s5.6-1.7 10-2c4.1-.3 8.9-.4 8.9-.4l-.6 8.7l5.3 9l5.3-9l-.6-8.7s4.8.1 8.9.4c4.3.3 10 2 10 2l6.4-5.9s-1.9-8.8-5-16.2Z';
 
 // Precompute CRC32 table for PNG chunk encoding
 const CRC_TABLE = new Uint32Array(256);
@@ -77,8 +84,179 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-// Evaluate sacred Bhakti Mala emblem at normalized coordinates (u, v) in [-1, 1]
-// scale adjusts padding (e.g. maskable safe zone vs full icon)
+// Parse an SVG path (M/L/C/S/Z, absolute & relative) into a flattened 2D polygon
+function flattenSvgPath(d, curveSteps = 16) {
+  const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g) || [];
+  const pts = [];
+  let idx = 0;
+  let cmd = '';
+  let cx = 0;
+  let cy = 0;
+  let startX = 0;
+  let startY = 0;
+  let lastCtrlX = 0;
+  let lastCtrlY = 0;
+  let prevCmd = '';
+
+  const readNum = () => parseFloat(tokens[idx++]);
+  const isCmd = (tok) => /^[a-zA-Z]$/.test(tok);
+
+  const pushCubic = (x0, y0, x1, y1, x2, y2, x3, y3) => {
+    for (let i = 1; i <= curveSteps; i++) {
+      const t = i / curveSteps;
+      const mt = 1 - t;
+      const x =
+        mt * mt * mt * x0 +
+        3 * mt * mt * t * x1 +
+        3 * mt * t * t * x2 +
+        t * t * t * x3;
+      const y =
+        mt * mt * mt * y0 +
+        3 * mt * mt * t * y1 +
+        3 * mt * t * t * y2 +
+        t * t * t * y3;
+      pts.push([x, y]);
+    }
+  };
+
+  while (idx < tokens.length) {
+    if (isCmd(tokens[idx])) {
+      cmd = tokens[idx++];
+    }
+
+    if (cmd === 'M' || cmd === 'm') {
+      const x = readNum() + (cmd === 'm' ? cx : 0);
+      const y = readNum() + (cmd === 'm' ? cy : 0);
+      cx = x;
+      cy = y;
+      startX = x;
+      startY = y;
+      pts.push([x, y]);
+      prevCmd = cmd;
+      cmd = cmd === 'm' ? 'l' : 'L';
+    } else if (cmd === 'L' || cmd === 'l') {
+      const x = readNum() + (cmd === 'l' ? cx : 0);
+      const y = readNum() + (cmd === 'l' ? cy : 0);
+      cx = x;
+      cy = y;
+      pts.push([x, y]);
+      prevCmd = cmd;
+    } else if (cmd === 'C' || cmd === 'c') {
+      const rel = cmd === 'c';
+      const x1 = readNum() + (rel ? cx : 0);
+      const y1 = readNum() + (rel ? cy : 0);
+      const x2 = readNum() + (rel ? cx : 0);
+      const y2 = readNum() + (rel ? cy : 0);
+      const x = readNum() + (rel ? cx : 0);
+      const y = readNum() + (rel ? cy : 0);
+      pushCubic(cx, cy, x1, y1, x2, y2, x, y);
+      lastCtrlX = x2;
+      lastCtrlY = y2;
+      cx = x;
+      cy = y;
+      prevCmd = cmd;
+    } else if (cmd === 'S' || cmd === 's') {
+      const rel = cmd === 's';
+      const hasPrevCubic =
+        prevCmd === 'C' || prevCmd === 'c' || prevCmd === 'S' || prevCmd === 's';
+      const x1 = hasPrevCubic ? 2 * cx - lastCtrlX : cx;
+      const y1 = hasPrevCubic ? 2 * cy - lastCtrlY : cy;
+      const x2 = readNum() + (rel ? cx : 0);
+      const y2 = readNum() + (rel ? cy : 0);
+      const x = readNum() + (rel ? cx : 0);
+      const y = readNum() + (rel ? cy : 0);
+      pushCubic(cx, cy, x1, y1, x2, y2, x, y);
+      lastCtrlX = x2;
+      lastCtrlY = y2;
+      cx = x;
+      cy = y;
+      prevCmd = cmd;
+    } else if (cmd === 'Z' || cmd === 'z') {
+      if (pts.length > 0) {
+        const last = pts[pts.length - 1];
+        if (last[0] !== startX || last[1] !== startY) {
+          pts.push([startX, startY]);
+        }
+      }
+      cx = startX;
+      cy = startY;
+      prevCmd = cmd;
+    }
+  }
+
+  return pts;
+}
+
+// Build a Y-bucketed edge accelerator for fast exact point-in-polygon tests
+function buildPolygonIndex(pts, minY = 0, maxY = 64, buckets = 128) {
+  const edges = [];
+  let bbMinX = Infinity;
+  let bbMaxX = -Infinity;
+  let bbMinY = Infinity;
+  let bbMaxY = -Infinity;
+
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    if (x1 < bbMinX) bbMinX = x1;
+    if (x1 > bbMaxX) bbMaxX = x1;
+    if (y1 < bbMinY) bbMinY = y1;
+    if (y1 > bbMaxY) bbMaxY = y1;
+    if (y1 === y2) continue;
+    const loY = y1 < y2 ? y1 : y2;
+    const hiY = y1 < y2 ? y2 : y1;
+    edges.push({ x1, y1, x2, y2, loY, hiY, invDy: 1 / (y2 - y1) });
+  }
+
+  const grid = Array.from({ length: buckets }, () => []);
+  const scale = buckets / (maxY - minY);
+  for (const e of edges) {
+    const b0 = Math.max(0, Math.min(buckets - 1, Math.floor((e.loY - minY) * scale)));
+    const b1 = Math.max(0, Math.min(buckets - 1, Math.floor((e.hiY - minY) * scale)));
+    for (let b = b0; b <= b1; b++) {
+      grid[b].push(e);
+    }
+  }
+
+  return {
+    bbMinX,
+    bbMaxX,
+    bbMinY,
+    bbMaxY,
+    contains(px, py) {
+      if (px < bbMinX || px > bbMaxX || py < bbMinY || py > bbMaxY) return false;
+      const b = Math.max(0, Math.min(buckets - 1, Math.floor((py - minY) * scale)));
+      const list = grid[b];
+      let inside = false;
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if ((e.y1 > py) !== (e.y2 > py)) {
+          const xInt = e.x1 + (py - e.y1) * (e.x2 - e.x1) * e.invDy;
+          if (px < xInt) inside = !inside;
+        }
+      }
+      return inside;
+    }
+  };
+}
+
+const TRISHUL_POLY = buildPolygonIndex(flattenSvgPath(TRISHUL_PATH_D, 18));
+
+// Precompute the 12 mala bead positions in 108x108 adaptive-icon viewport space
+// Matches ic_launcher_foreground.xml identically (R = 27.5 centered at 54,54)
+const RING_R = 27.5;
+const MALA_BEADS = [];
+for (let i = 0; i < 12; i++) {
+  const deg = i * 30;
+  const rad = (deg * Math.PI) / 180;
+  const bx = 54 + RING_R * Math.cos(rad);
+  const by = 54 + RING_R * Math.sin(rad);
+  const isSumeru = deg === 90;
+  MALA_BEADS.push({ bx, by, br: isSumeru ? 4.3 : 3.1, isSumeru });
+}
+
+// Evaluate Trishul Developers + Bhakti Mala fusion icon at normalized (u, v) in [-1, 1]
+// Maps into the same 108x108 adaptive viewport space as ic_launcher_foreground.xml.
 function samplePixel(u, v, circularMask, motifScale) {
   let alpha = 1.0;
   const distCenter = Math.hypot(u, v);
@@ -92,125 +270,101 @@ function samplePixel(u, v, circularMask, motifScale) {
     }
   }
 
-  // Sacred maroon radial backdrop (#4A1B24 center -> #2D1116 mid -> #17080B edge)
+  // Deep temple maroon / obsidian radial backdrop (#3B131C center -> #240B11 mid -> #120609 edge)
   const bgT = clamp01(distCenter / 1.25);
-  let r = lerp(74, 23, bgT);
-  let g = lerp(27, 8, bgT);
-  let b = lerp(36, 11, bgT);
+  let r = lerp(59, 18, bgT);
+  let g = lerp(19, 6, bgT);
+  let b = lerp(28, 9, bgT);
 
-  // Subtle warm temple aura behind flame
-  const auraDist = Math.hypot(u, v + 0.14);
-  const aura = Math.exp(-auraDist * auraDist * 4.2) * 0.24;
-  r = lerp(r, 236, aura);
-  g = lerp(g, 178, aura);
-  b = lerp(b, 64, aura);
+  // Subtle warm temple amber aura behind trident center
+  const auraDist = Math.hypot(u, v + 0.03);
+  const aura = Math.exp(-auraDist * auraDist * 4.5) * 0.24;
+  r = lerp(r, 245, aura);
+  g = lerp(g, 158, aura);
+  b = lerp(b, 11, aura);
 
-  // Subtle antique gold outer halo ring
-  const ringDist = Math.abs(distCenter - 0.84);
-  if (ringDist < 0.016) {
-    const rt = (1.0 - ringDist / 0.016) * 0.28;
-    r = lerp(r, 212, rt);
-    g = lerp(g, 175, rt);
-    b = lerp(b, 55, rt);
+  // Map normalized [-1, 1] into 108x108 adaptive viewport space centered at (54, 54).
+  // At motifScale = 1.0, full [-1, 1] spans [0, 108]; smaller motifScale adds safe padding.
+  // For standard square icons (motifScale ~ 1.32), the 66dp safe zone fills ~81% of the square.
+  const vx = 54 + (u * 54) / motifScale;
+  const vy = 54 + (v * 54) / motifScale;
+
+  // 1. Sacred antique-gold mala thread ring (R = 27.5, stroke 1.4)
+  const ringDist = Math.abs(Math.hypot(vx - 54, vy - 54) - RING_R);
+  if (ringDist < 0.85) {
+    const rt = clamp01(1.0 - ringDist / 0.85);
+    r = lerp(r, 166, rt * 0.92);
+    g = lerp(g, 124, rt * 0.92);
+    b = lerp(b, 46, rt * 0.92);
   }
 
-  // Transform into motif space
-  const x = u / motifScale;
-  const y = v / motifScale;
-
-  // 1. Curved golden mala thread arc passing through the 3 beads
-  const arcCy = 0.06;
-  const arcR = 0.44;
-  const arcDist = Math.hypot(x, y - arcCy);
-  if (y > 0.08 && Math.abs(arcDist - arcR) < 0.024 && Math.abs(x) < 0.45) {
-    const t = 1.0 - Math.abs(arcDist - arcR) / 0.024;
-    r = lerp(r, 178, t * 0.9);
-    g = lerp(g, 134, t * 0.9);
-    b = lerp(b, 48, t * 0.9);
+  // 2. Antique gold Sumeru crown cap above 6 o'clock Sumeru bead (y in [74.8, 77.2])
+  if (vy >= 74.8 && vy <= 77.2) {
+    const t = (vy - 74.8) / 2.4;
+    const halfW = lerp(2.0, 3.4, t);
+    if (Math.abs(vx - 54) <= halfW) {
+      const shade = 0.78 + 0.22 * (1.0 - Math.abs(vx - 54) / halfW);
+      r = 201 * shade;
+      g = 146 * shade;
+      b = 42 * shade;
+    }
   }
 
-  // Helper to shade a 3D golden mala bead
-  const drawBead = (bx, by, br, isSumeru) => {
-    const dx = x - bx;
-    const dy = y - by;
-    const d = Math.hypot(dx, dy);
-    if (d <= br) {
-      const nx = dx / br;
-      const ny = dy / br;
+  // 3. 12-bead Bhakti Mala ring (11 rudraksha/gold beads + 1 larger 6 o'clock Sumeru bead)
+  for (let i = 0; i < MALA_BEADS.length; i++) {
+    const bead = MALA_BEADS[i];
+    const dx = vx - bead.bx;
+    const dy = vy - bead.by;
+    const d2 = dx * dx + dy * dy;
+    const br2 = bead.br * bead.br;
+    if (d2 <= br2) {
+      const nx = dx / bead.br;
+      const ny = dy / bead.br;
       const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-      // Light from top-left
       const diff = clamp01(nx * -0.42 + ny * -0.52 + nz * 0.74);
       const spec = Math.pow(clamp01(nx * -0.35 + ny * -0.45 + nz * 0.82), 14);
-      const baseR = isSumeru ? 228 : 212;
-      const baseG = isSumeru ? 186 : 168;
-      const baseB = isSumeru ? 72 : 52;
+      const baseR = bead.isSumeru ? 236 : 216;
+      const baseG = bead.isSumeru ? 186 : 158;
+      const baseB = bead.isSumeru ? 74 : 54;
       const shade = 0.42 + 0.58 * diff;
-      r = Math.min(255, baseR * shade + spec * 125);
-      g = Math.min(255, baseG * shade + spec * 115);
-      b = Math.min(255, baseB * shade + spec * 75);
-      return true;
-    }
-    return false;
-  };
-
-  // Left, Right, and Center Sumeru beads
-  drawBead(-0.37, 0.25, 0.125, false);
-  drawBead(0.37, 0.25, 0.125, false);
-  drawBead(0.0, 0.43, 0.168, true);
-
-  // 2. Antique gold Sumeru crown cap above center bead (y in [0.18, 0.27])
-  if (y >= 0.18 && y <= 0.265) {
-    const t = (y - 0.18) / 0.085;
-    const halfW = lerp(0.075, 0.125, t);
-    if (Math.abs(x) <= halfW) {
-      const grad = 0.78 + 0.22 * (1.0 - Math.abs(x) / halfW);
-      r = 205 * grad;
-      g = 158 * grad;
-      b = 52 * grad;
+      r = Math.min(255, baseR * shade + spec * 130);
+      g = Math.min(255, baseG * shade + spec * 118);
+      b = Math.min(255, baseB * shade + spec * 78);
+      break;
     }
   }
 
-  // 3. Minimalist lotus base petals fanning out above Sumeru crown
-  if (y >= 0.01 && y <= 0.175) {
-    const ax = Math.abs(x);
-    const petalY = 0.165 - Math.sin(clamp01((ax - 0.01) / 0.30) * Math.PI * 0.65) * 0.13;
-    const petalHalfThick = 0.036 * (1.0 - clamp01(ax / 0.32));
-    if (ax >= 0.02 && ax <= 0.31 && Math.abs(y - petalY) <= petalHalfThick) {
-      r = 216;
-      g = 169;
-      b = 62;
-    }
+  // 4. Official Trishul Developers brand trident (scale 0.60, translate 34.8, 33.3)
+  const tx = (vx - 34.8) / 0.60;
+  const ty = (vy - 33.3) / 0.60;
+
+  // Subtle drop shadow behind trident
+  if (TRISHUL_POLY.contains(tx, ty - 1.35)) {
+    r *= 0.58;
+    g *= 0.58;
+    b *= 0.58;
   }
 
-  // 4. Sacred diya flame rising above lotus (y in [-0.52, 0.15])
-  if (y >= -0.52 && y <= 0.15) {
-    const fy = (y - (-0.52)) / 0.67; // 0 at tip, 1 at base
-    const flameHalfW = 0.175 * Math.pow(fy, 0.72) * Math.pow(1.0 - fy, 0.46) * 2.15;
-    if (Math.abs(x) <= flameHalfW) {
-      const radial = Math.abs(x) / (flameHalfW + 1e-6);
-      // Outer amber-gold flame
-      r = lerp(252, 232, radial);
-      g = lerp(208, 146, radial);
-      b = lerp(92, 34, radial);
-
-      // Inner luminous ivory-gold core
-      if (y >= -0.32 && y <= 0.10) {
-        const cy = (y - (-0.32)) / 0.42;
-        const coreHalfW = 0.095 * Math.pow(cy, 0.72) * Math.pow(1.0 - cy, 0.48) * 2.1;
-        if (Math.abs(x) <= coreHalfW) {
-          const cr = Math.abs(x) / (coreHalfW + 1e-6);
-          r = lerp(255, 252, cr);
-          g = lerp(248, 224, cr);
-          b = lerp(218, 138, cr);
-        }
-      }
+  if (TRISHUL_POLY.contains(tx, ty)) {
+    // Official vertical saffron-gold gradient (#FBBF24 -> #F59E0B -> #D97706)
+    const gt = clamp01((ty - 2) / 60);
+    if (gt < 0.48) {
+      const k = gt / 0.48;
+      r = lerp(251, 245, k);
+      g = lerp(191, 158, k);
+      b = lerp(36, 11, k);
+    } else {
+      const k = (gt - 0.48) / 0.52;
+      r = lerp(245, 217, k);
+      g = lerp(158, 119, k);
+      b = lerp(11, 6, k);
     }
   }
 
   return [r, g, b, alpha * 255];
 }
 
-function renderIconPng(size, { circular = false, motifScale = 0.86 } = {}) {
+function renderIconPng(size, { circular = false, motifScale = 1.32 } = {}) {
   const rgba = Buffer.alloc(size * size * 4);
   const offsets = [0.125, 0.375, 0.625, 0.875]; // 4x4 supersampling
 
@@ -255,23 +409,23 @@ function renderIconPng(size, { circular = false, motifScale = 0.86 } = {}) {
 
 const TARGETS = [
   // PWA & Web icons
-  { relPath: 'www/icons/icon-192.png', size: 192, circular: false, motifScale: 0.88 },
-  { relPath: 'www/icons/icon-512.png', size: 512, circular: false, motifScale: 0.88 },
-  { relPath: 'www/icons/icon-maskable-512.png', size: 512, circular: false, motifScale: 0.72 },
-  { relPath: 'www/icons/apple-touch-icon-180.png', size: 180, circular: false, motifScale: 0.88 },
+  { relPath: 'www/icons/icon-192.png', size: 192, circular: false, motifScale: 1.32 },
+  { relPath: 'www/icons/icon-512.png', size: 512, circular: false, motifScale: 1.32 },
+  { relPath: 'www/icons/icon-maskable-512.png', size: 512, circular: false, motifScale: 1.04 },
+  { relPath: 'www/icons/apple-touch-icon-180.png', size: 180, circular: false, motifScale: 1.32 },
   // Store icon
-  { relPath: 'store-assets/icon-512.png', size: 512, circular: false, motifScale: 0.88 },
+  { relPath: 'store-assets/icon-512.png', size: 512, circular: false, motifScale: 1.32 },
   // Android legacy / fallback mipmap icons
-  { relPath: 'android/app/src/main/res/mipmap-mdpi/ic_launcher.png', size: 48, circular: false, motifScale: 0.88 },
-  { relPath: 'android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png', size: 48, circular: true, motifScale: 0.84 },
-  { relPath: 'android/app/src/main/res/mipmap-hdpi/ic_launcher.png', size: 72, circular: false, motifScale: 0.88 },
-  { relPath: 'android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png', size: 72, circular: true, motifScale: 0.84 },
-  { relPath: 'android/app/src/main/res/mipmap-xhdpi/ic_launcher.png', size: 96, circular: false, motifScale: 0.88 },
-  { relPath: 'android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png', size: 96, circular: true, motifScale: 0.84 },
-  { relPath: 'android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png', size: 144, circular: false, motifScale: 0.88 },
-  { relPath: 'android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png', size: 144, circular: true, motifScale: 0.84 },
-  { relPath: 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png', size: 192, circular: false, motifScale: 0.88 },
-  { relPath: 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png', size: 192, circular: true, motifScale: 0.84 }
+  { relPath: 'android/app/src/main/res/mipmap-mdpi/ic_launcher.png', size: 48, circular: false, motifScale: 1.32 },
+  { relPath: 'android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png', size: 48, circular: true, motifScale: 1.24 },
+  { relPath: 'android/app/src/main/res/mipmap-hdpi/ic_launcher.png', size: 72, circular: false, motifScale: 1.32 },
+  { relPath: 'android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png', size: 72, circular: true, motifScale: 1.24 },
+  { relPath: 'android/app/src/main/res/mipmap-xhdpi/ic_launcher.png', size: 96, circular: false, motifScale: 1.32 },
+  { relPath: 'android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png', size: 96, circular: true, motifScale: 1.24 },
+  { relPath: 'android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png', size: 144, circular: false, motifScale: 1.32 },
+  { relPath: 'android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png', size: 144, circular: true, motifScale: 1.24 },
+  { relPath: 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png', size: 192, circular: false, motifScale: 1.32 },
+  { relPath: 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png', size: 192, circular: true, motifScale: 1.24 }
 ];
 
 const cache = new Map();

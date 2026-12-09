@@ -99,8 +99,8 @@ class MainActivity : Activity() {
         }
 
         configureEdgeToEdge()
-        restorePersistedSystemBarTheme()
         setContentView(rootContainer)
+        restorePersistedSystemBarTheme()
         attachFreshWebView()
     }
 
@@ -152,7 +152,7 @@ class MainActivity : Activity() {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val controller = window.insetsController
+            val controller = if (window.peekDecorView() != null) window.insetsController else null
             if (controller != null) {
                 val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
@@ -160,24 +160,27 @@ class MainActivity : Activity() {
                 controller.setSystemBarsAppearance(appearance, mask)
             }
         } else {
-            @Suppress("DEPRECATION")
-            var flags = window.decorView.systemUiVisibility
-            @Suppress("DEPRECATION")
-            flags = if (isDark) {
-                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-            } else {
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val decorView = window.peekDecorView()
+            if (decorView != null) {
+                @Suppress("DEPRECATION")
+                var flags = decorView.systemUiVisibility
                 @Suppress("DEPRECATION")
                 flags = if (isDark) {
-                    flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                    flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
                 } else {
-                    flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    @Suppress("DEPRECATION")
+                    flags = if (isDark) {
+                        flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                    } else {
+                        flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    }
+                }
+                @Suppress("DEPRECATION")
+                decorView.systemUiVisibility = flags
             }
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = flags
         }
     }
 

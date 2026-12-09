@@ -5,47 +5,41 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Single-color Material You monochrome vector inside 66dp safe zone -->
+    <!-- Single-color Material You monochrome Trishul + Bhakti Mala fusion emblem inside 66dp safe zone -->
 
-    <!-- Mala thread arc -->
+    <!-- Mala thread ring -->
     <path
-        android:pathData="M29,60 A26,26 0 0,0 79,60"
+        android:fillColor="#00000000"
+        android:pathData="M54,26.5 A27.5,27.5 0 1,0 54,81.5 A27.5,27.5 0 1,0 54,26.5 Z"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.2"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000" />
+        android:strokeWidth="1.4" />
 
-    <!-- Left bead -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,63 m-6.0,0 a6.0,6.0 0 1,0 12.0,0 a6.0,6.0 0 1,0 -12.0,0" />
+    <!-- 11 japa beads around the ring -->
+    <path android:fillColor="#FFFFFF" android:pathData="M54.00,26.50 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M67.75,30.18 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M77.82,40.25 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M81.50,54.00 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M77.82,67.75 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M67.75,77.82 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M40.25,77.82 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M30.18,67.75 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M26.50,54.00 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M30.18,40.25 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M40.25,30.18 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" />
 
-    <!-- Right bead -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M74,63 m-6.0,0 a6.0,6.0 0 1,0 12.0,0 a6.0,6.0 0 1,0 -12.0,0" />
+    <!-- Prominent Sumeru bead at 6 o'clock + crown cap -->
+    <path android:fillColor="#FFFFFF" android:pathData="M54.00,81.50 m-4.2,0 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M50.6,76.9 L57.4,76.9 L56.0,74.8 L52.0,74.8 Z" />
 
-    <!-- Center Sumeru bead -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,73 m-8.2,0 a8.2,8.2 0 1,0 16.4,0 a8.2,8.2 0 1,0 -16.4,0" />
-
-    <!-- Sumeru crown -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M48,62.5 L60,62.5 L57.5,58.5 L50.5,58.5 Z" />
-
-    <!-- Lotus petals -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,57.5 C46,56.5 41,52.5 39,48.5 C44,49.5 49,52.5 54,57.5 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,57.5 C62,56.5 67,52.5 69,48.5 C64,49.5 59,52.5 54,57.5 Z" />
-
-    <!-- Diya flame -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,26 C59.5,34 62.5,41.5 60.5,48.5 C59.2,53.2 56.8,56.0 54,56.5 C51.2,56.0 48.8,53.2 47.5,48.5 C45.5,41.5 48.5,34 54,26 Z" />
+    <!-- Official Trishul Developers brand trident -->
+    <group
+        android:scaleX="0.60"
+        android:scaleY="0.60"
+        android:translateX="34.8"
+        android:translateY="33.3">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M57 24.6C54 17.4 44.8 8.7 44.8 8.7s3 7.4.8 17.3l3.5-3s3.3 1.4 3.7 5c.5 4.4-2 10.6-2 10.6s-5.5-1.7-13.9-1.6l-3-19.6l7.2 4.7L32 2l-9 19.9l7.2-4.7l-3 19.6c-8.4-.1-13.9 1.6-13.9 1.6s-2.5-6.2-2-10.6c.4-3.5 3.7-5 3.7-5l3.5 3c-2.2-9.8.8-17.3.8-17.3S10 17.4 7 24.6C3.9 32 2 40.8 2 40.8l6.4 5.9s5.6-1.7 10-2c4.1-.3 8.9-.4 8.9-.4l-.6 8.7l5.3 9l5.3-9l-.6-8.7s4.8.1 8.9.4c4.3.3 10 2 10 2l6.4-5.9s-1.9-8.8-5-16.2Z" />
+    </group>
 
 </vector>

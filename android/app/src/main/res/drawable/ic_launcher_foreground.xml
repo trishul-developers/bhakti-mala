@@ -1,70 +1,107 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- All elements strictly inside the 66dp adaptive icon safe zone (21..87) -->
+    <!--
+      Trishul Developers + Bhakti Mala fusion emblem.
+      All elements stay strictly within the 66dp adaptive icon safe zone (21..87).
+      Trident geometry sourced verbatim from trishul-developers/trishul-dev/public/favicon.svg.
+    -->
 
-    <!-- Subtle golden sacred mala thread arc -->
-    <path
-        android:pathData="M29,60 A26,26 0 0,0 79,60"
-        android:strokeColor="#A67C2E"
-        android:strokeWidth="2.2"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000" />
-
-    <!-- Left golden mala bead -->
-    <path
-        android:fillColor="#D4AF37"
-        android:pathData="M34,63 m-6.2,0 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0" />
-    <path
-        android:fillColor="#F5DC87"
-        android:pathData="M32.2,61.0 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" />
-
-    <!-- Right golden mala bead -->
-    <path
-        android:fillColor="#D4AF37"
-        android:pathData="M74,63 m-6.2,0 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0" />
-    <path
-        android:fillColor="#F5DC87"
-        android:pathData="M72.2,61.0 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" />
-
-    <!-- Center Sumeru bead (slightly larger, antique gold) -->
-    <path
-        android:fillColor="#E2BE4D"
-        android:pathData="M54,73 m-8.4,0 a8.4,8.4 0 1,0 16.8,0 a8.4,8.4 0 1,0 -16.8,0" />
+    <!-- Sacred antique-gold mala thread ring (R = 27.5 centered at 54,54) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,73 m-8.4,0 a8.4,8.4 0 1,0 16.8,0 a8.4,8.4 0 1,0 -16.8,0"
-        android:strokeColor="#F6DF92"
-        android:strokeWidth="0.9" />
-    <path
-        android:fillColor="#FFF1BD"
-        android:pathData="M51.4,70.2 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
+        android:pathData="M54,26.5 A27.5,27.5 0 1,0 54,81.5 A27.5,27.5 0 1,0 54,26.5 Z"
+        android:strokeColor="#A67C2E"
+        android:strokeWidth="1.4" />
 
-    <!-- Antique gold Sumeru crown cap above center bead -->
-    <path
-        android:fillColor="#C69732"
-        android:pathData="M48,62.5 L60,62.5 L57.5,58.5 L50.5,58.5 Z" />
+    <!-- 11 evenly-spaced rudraksha/gold japa beads around the ring (angles -90..240 deg, step 30 deg, skipping 90 deg Sumeru) -->
+    <!-- 270 deg (12 o'clock): (54.00, 26.50) -->
+    <path android:fillColor="#D49B35" android:pathData="M54.00,26.50 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M53.00,25.50 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
 
-    <!-- Minimalist lotus base petals -->
-    <path
-        android:fillColor="#C99B38"
-        android:pathData="M54,57.5 C46,56.5 41,52.5 39,48.5 C44,49.5 49,52.5 54,57.5 Z" />
-    <path
-        android:fillColor="#C99B38"
-        android:pathData="M54,57.5 C62,56.5 67,52.5 69,48.5 C64,49.5 59,52.5 54,57.5 Z" />
+    <!-- 300 deg (1 o'clock): (67.75, 30.18) -->
+    <path android:fillColor="#D49B35" android:pathData="M67.75,30.18 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M66.75,29.18 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
 
-    <!-- Sacred diya flame rising above lotus & Sumeru -->
-    <path
-        android:fillColor="#F4B942"
-        android:pathData="M54,26 C59.5,34 62.5,41.5 60.5,48.5 C59.2,53.2 56.8,56.0 54,56.5 C51.2,56.0 48.8,53.2 47.5,48.5 C45.5,41.5 48.5,34 54,26 Z" />
+    <!-- 330 deg (2 o'clock): (77.82, 40.25) -->
+    <path android:fillColor="#D49B35" android:pathData="M77.82,40.25 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M76.82,39.25 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
 
-    <!-- Inner radiant flame core -->
+    <!-- 0 deg (3 o'clock): (81.50, 54.00) -->
+    <path android:fillColor="#D49B35" android:pathData="M81.50,54.00 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M80.50,53.00 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
+
+    <!-- 30 deg (4 o'clock): (77.82, 67.75) -->
+    <path android:fillColor="#D49B35" android:pathData="M77.82,67.75 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M76.82,66.75 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
+
+    <!-- 60 deg (5 o'clock): (67.75, 77.82) -->
+    <path android:fillColor="#D49B35" android:pathData="M67.75,77.82 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M66.75,76.82 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
+
+    <!-- 120 deg (7 o'clock): (40.25, 77.82) -->
+    <path android:fillColor="#D49B35" android:pathData="M40.25,77.82 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M39.25,76.82 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
+
+    <!-- 150 deg (8 o'clock): (30.18, 67.75) -->
+    <path android:fillColor="#D49B35" android:pathData="M30.18,67.75 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M29.18,66.75 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
+
+    <!-- 180 deg (9 o'clock): (26.50, 54.00) -->
+    <path android:fillColor="#D49B35" android:pathData="M26.50,54.00 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M25.50,53.00 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
+
+    <!-- 210 deg (10 o'clock): (30.18, 40.25) -->
+    <path android:fillColor="#D49B35" android:pathData="M30.18,40.25 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M29.18,39.25 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
+
+    <!-- 240 deg (11 o'clock): (40.25, 30.18) -->
+    <path android:fillColor="#D49B35" android:pathData="M40.25,30.18 m-3.1,0 a3.1,3.1 0 1,0 6.2,0 a3.1,3.1 0 1,0 -6.2,0" />
+    <path android:fillColor="#FBE5A2" android:pathData="M39.25,29.18 m-0.95,0 a0.95,0.95 0 1,0 1.9,0 a0.95,0.95 0 1,0 -1.9,0" />
+
+    <!-- Prominent Sumeru bead at 6 o'clock (54.00, 81.50, r = 4.3 -> outer edge 85.8 < 87) -->
     <path
-        android:fillColor="#FFF4CC"
-        android:pathData="M54,36 C56.8,40.8 58.0,45.2 57.0,49.0 C56.3,51.6 55.2,53.2 54,53.6 C52.8,53.2 51.7,51.6 51.0,49.0 C50.0,45.2 51.2,40.8 54,36 Z" />
+        android:fillColor="#E9B84A"
+        android:pathData="M54.00,81.50 m-4.3,0 a4.3,4.3 0 1,0 8.6,0 a4.3,4.3 0 1,0 -8.6,0" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54.00,81.50 m-4.3,0 a4.3,4.3 0 1,0 8.6,0 a4.3,4.3 0 1,0 -8.6,0"
+        android:strokeColor="#FCE8A6"
+        android:strokeWidth="0.65" />
+    <path
+        android:fillColor="#FFF5D1"
+        android:pathData="M52.60,80.10 m-1.35,0 a1.35,1.35 0 1,0 2.7,0 a1.35,1.35 0 1,0 -2.7,0" />
+
+    <!-- Antique gold Sumeru crown cap above center Sumeru bead -->
+    <path
+        android:fillColor="#C9922A"
+        android:pathData="M50.6,76.9 L57.4,76.9 L56.0,74.8 L52.0,74.8 Z" />
+
+    <!-- Official Trishul Developers brand trident centered inside the mala ring -->
+    <group
+        android:scaleX="0.60"
+        android:scaleY="0.60"
+        android:translateX="34.8"
+        android:translateY="33.3">
+        <path android:pathData="M57 24.6C54 17.4 44.8 8.7 44.8 8.7s3 7.4.8 17.3l3.5-3s3.3 1.4 3.7 5c.5 4.4-2 10.6-2 10.6s-5.5-1.7-13.9-1.6l-3-19.6l7.2 4.7L32 2l-9 19.9l7.2-4.7l-3 19.6c-8.4-.1-13.9 1.6-13.9 1.6s-2.5-6.2-2-10.6c.4-3.5 3.7-5 3.7-5l3.5 3c-2.2-9.8.8-17.3.8-17.3S10 17.4 7 24.6C3.9 32 2 40.8 2 40.8l6.4 5.9s5.6-1.7 10-2c4.1-.3 8.9-.4 8.9-.4l-.6 8.7l5.3 9l5.3-9l-.6-8.7s4.8.1 8.9.4c4.3.3 10 2 10 2l6.4-5.9s-1.9-8.8-5-16.2Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="32"
+                    android:endY="62"
+                    android:startX="32"
+                    android:startY="2"
+                    android:type="linear">
+                    <item android:color="#FBBF24" android:offset="0.0" />
+                    <item android:color="#F59E0B" android:offset="0.48" />
+                    <item android:color="#D97706" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
 
 </vector>
